@@ -1,5 +1,9 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-11-30 — Dependabot dependency review
+
+PR #305 updates the runtime Redis client from Jedis 8.0.2 to 8.1.0.
+
 ## 2026-11-28 — Share concurrent API-key verifications (0.1.25.62)
 
 The runtime now uses Caffeine's atomic per-key load for the 60-second BCrypt cache. Its key incorporates the presented secret and the stored hash, so rotation selects a new entry. Each request still reads the key and tenant records and releases its Redis connection before waiting for verification.
