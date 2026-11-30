@@ -1,5 +1,9 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-11-30 — Build and contract dependency review
+
+PR #306 updates the Maven Flatten Plugin to 1.10.0. PR #307 was declined. Springdoc 3.2.1 requires Swagger Core 3, while the contract validator’s Swagger parser requires the Jackson 2 return type of `Yaml.mapper()`. Testing each dependency resolution reproduced a linkage error. The runtime stays on Springdoc 3.2.0.
+
 ## 2026-11-30 — Dependabot dependency review
 
 PR #305 updates the runtime Redis client from Jedis 8.0.2 to 8.1.0.
