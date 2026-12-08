@@ -1,5 +1,13 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-08 — FROZEN budgets: settlement allowed, new spend blocked (spec 0.1.25.18, tests only)
+
+**Question.** The governance spec contradicted itself: `BudgetLedger.status` said FROZEN blocks "new reservations, commits, or funding operations", while the freeze endpoint said frozen budgets block funding and new reservations only. The runtime spec was silent, and `commit.lua`, `release.lua` and `extend.lua` do not read budget status.
+
+**Decision.** Runtime 0.1.25.18 and governance 0.1.25.47 (cycles-protocol, revision 2026-12-08) settle it in favour of the current behaviour: FROZEN or CLOSED on a derived scope rejects a live reserve and events with 409 `BUDGET_FROZEN`/`BUDGET_CLOSED`, dry_run and decide return `DENY` with that reason code, and commit, release and extend of an existing reservation are not blocked. Blocking commits would strand the held funds until expiry and leave spend that already happened unrecordable. CLOSED is reached only through the tenant-close cascade, which releases open reservations and is guarded by `TENANT_CLOSED`. The spec also records the server's precedence: replay and the tenant-status checks (`TENANT_CLOSED`, a SUSPENDED tenant) first, then budgets in the request's unit from the tenant down, where the first budget failing a per-budget check wins; within one budget, status comes first, then over-limit, debt and funds for reserve, dry_run and decide, or funds for events under `REJECT`. Events under `ALLOW_IF_AVAILABLE` never fail on funds, and the `ALLOW_WITH_OVERDRAFT` overdraft-limit check runs after the walk, so a frozen budget wins there. Other-unit budgets are not consulted.
+
+**Change.** No production code changes. `FrozenBudgetSettlementIntegrationTest` pins the rule: three reservations made before a freeze extend (stored expiry advances by the requested amount), commit and release afterwards (spent and reserved verified on the frozen budget); a new reserve and an event get 409 `BUDGET_FROZEN`; decide and dry_run return `DENY`/`BUDGET_FROZEN`; an exhausted tenant budget reports `BUDGET_EXCEEDED` ahead of a frozen workspace budget, which reports `BUDGET_FROZEN` once the tenant is funded. 4 tests pass.
+
 ## 2026-12-08 — Enforce API key scope_filter on the runtime (0.1.25.63)
 
 **Gap.** `ApiKeyRepository` loaded each key's `scope_filter`, but no runtime path read it. A key restricted to `workspace:dev` could reserve, commit and post events against `workspace:prod` of the same tenant. The governance spec defines the key's effective access as the intersection of its permissions and its scope_filter; runtime spec 0.1.25.17 (cycles-protocol, revision 2026-12-08) now states that the rule applies to this API.
