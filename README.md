@@ -314,9 +314,18 @@ These events are delivered by `cycles-server-events` to webhook subscribers via 
 
 In the full-stack production Compose deployment, `WEBHOOK_SECRET_ENCRYPTION_KEY`
 is required because admin stores webhook secrets and events decrypts them for
-delivery signing. The events worker exposes management endpoints on port `9980`;
-its internal worker port `7980` is not published by the production full-stack
-file.
+delivery signing; admin and events run with `WEBHOOK_SECRET_ALLOW_PLAINTEXT=false`
+and refuse to start without the key. The development full-stack file
+(`docker-compose.full-stack.yml`) leaves the key blank and sets
+`WEBHOOK_SECRET_ALLOW_PLAINTEXT=true`, so webhook secrets are stored unencrypted
+there; set `WEBHOOK_SECRET_ENCRYPTION_KEY` to encrypt them. The production
+full-stack file publishes neither of the events worker's ports (`9980`
+management, `7980` internal); a Prometheus you attach to the Compose network can
+scrape `cycles-events:9980`. The development file publishes `9980` on the host.
+Both full-stack files forward the optional `EVIDENCE_*` settings (blank by
+default). Upgrading an existing production full-stack deployment to the current
+admin and events images needs an ordered cutover: see
+[OPERATIONS.md](OPERATIONS.md#upgrading-the-full-stack-compose-deployment).
 
 ## Monitoring
 

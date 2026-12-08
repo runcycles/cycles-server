@@ -1,5 +1,23 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-08 — Full-stack Compose files start again; current image pins (no version bump)
+
+**Problem.** `docker-compose.full-stack.yml` defaulted `WEBHOOK_SECRET_ENCRYPTION_KEY` to blank. Admin and events refuse a blank key unless `WEBHOOK_SECRET_ALLOW_PLAINTEXT=true` (`CryptoService` in both: "WEBHOOK_SECRET_ENCRYPTION_KEY must be configured"), so both exited at startup and the documented from-source stack never came up. `docker-compose.full-stack.prod.yml` pinned admin 0.1.25.47 and events 0.1.25.20, well behind current releases, and set `WEBHOOK_SECRET_ENCRYPTION_REQUIRED=true` on admin. No service reads that variable: the 2026-06-26 entry below introduced it, but strictness actually comes from `webhook.secret.allow-plaintext` defaulting to false. Found by the docs-vs-implementation review (C6).
+
+**Change.**
+- Development file: admin and events set `WEBHOOK_SECRET_ALLOW_PLAINTEXT: ${WEBHOOK_SECRET_ALLOW_PLAINTEXT:-true}`, the pattern the cycles-server-admin and cycles-dashboard development files already use. A fixed key in a public file would give every dev stack the same key and invite copying it to production; the opt-out logs a SECURITY WARNING at startup instead. The runtime ignores the variable (its `CryptoService` passes through without a key). The unused `DASHBOARD_CORS_ORIGIN` is removed from the runtime service, as it was from production Compose earlier; the runtime has no CORS configuration.
+- Production full-stack file: pins the latest published images, `cycles-server:0.1.25.62`, `cycles-server-admin:0.1.25.58` and `cycles-server-events:0.1.25.33` (0.1.25.63 and 0.1.25.64 are merged but not yet released, so they cannot be pinned). `WEBHOOK_SECRET_ENCRYPTION_REQUIRED` is replaced by an explicit `WEBHOOK_SECRET_ALLOW_PLAINTEXT: "false"` on admin and events, matching the cycles-server-admin and cycles-dashboard production files.
+- `docker-compose.prod.yml` pins `cycles-server:0.1.25.62`.
+- Both full-stack files forward the optional evidence settings (runtime: `EVIDENCE_SERVER_ID`, `EVIDENCE_SIGNING_SIGNER_DID`, `EVIDENCE_SIGNING_KID`, `EVIDENCE_SIGNING_NBF_MS`, `EVIDENCE_SIGNING_RETIRED_KEYS`; events: `EVIDENCE_SERVER_ID`, `EVIDENCE_SIGNING_SIGNER_DID`, `EVIDENCE_SIGNING_PRIVATE_KEY_HEX`). The README lists them as the way to enable evidence, but no compose file passed them, so setting them on the host had no effect. Blank defaults equal the properties' own defaults, so evidence stays off unless they are set.
+- Production admin gains the settings the cycles-server-admin production file uses: `AUTH_FAILURE_RATE_LIMIT_ENABLED: "true"` (the image defaults it to false), `AUDIT_SAMPLE_UNAUTHENTICATED` 100 (image default 1), and the event and delivery TTLs.
+- README and OPERATIONS describe both files' key handling. They also said the events management port `9980` is exposed; the production file publishes no events port, so that sentence is corrected.
+- OPERATIONS gains an upgrade section. Moving an existing stack from admin 0.1.25.47 and events 0.1.25.20 crosses the encrypted-header migration (admin 0.1.25.56) and the new dispatch queues, so it needs the ordered cutover the cycles-dashboard OPERATIONS documents; it links there and to the admin and events guides. It also notes that runtime 0.1.25.62 predates `scope_filter` enforcement (0.1.25.63) and budget-level overage resolution (0.1.25.64).
+
+**Verification.** All checks used a throwaway Compose project with host ports remapped, because the dashboard dev stack holds the defaults.
+- The development file, with the released images in place of sibling builds: all four services became healthy, and admin and events logged the plaintext warning.
+- The previous development file: events exited 1 with "WEBHOOK_SECRET_ENCRYPTION_KEY must be configured".
+- The production file with a generated key: all four services became healthy, admin and events logged that encryption is enabled, `GET /v1/admin/tenants` returned 200, and runtime readiness returned 200.
+
 ## 2026-12-08 — Honour the budget-level commit_overage_policy (0.1.25.64)
 
 **Problem.** Governance stores `commit_overage_policy` on the budget hash and documents it as overriding the tenant default, but the runtime resolved a reserve's or event's policy only from the request, then the tenant's `default_commit_overage_policy`, then `ALLOW_IF_AVAILABLE`. A budget set to `REJECT` had no effect. The runtime spec also declared `default: ALLOW_IF_AVAILABLE` on the request field, which, read literally, made every lower level unreachable.

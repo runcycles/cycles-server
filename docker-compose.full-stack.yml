@@ -35,8 +35,14 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ""
       ADMIN_API_KEY: ${ADMIN_API_KEY:-admin-bootstrap-key}
-      DASHBOARD_CORS_ORIGIN: ${DASHBOARD_CORS_ORIGIN:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:-}
+      # Optional CyclesEvidence identity (public half). Set both, byte-identical
+      # to the cycles-events values; leave blank to run without evidence.
+      EVIDENCE_SERVER_ID: ${EVIDENCE_SERVER_ID:-}
+      EVIDENCE_SIGNING_SIGNER_DID: ${EVIDENCE_SIGNING_SIGNER_DID:-}
+      EVIDENCE_SIGNING_KID: ${EVIDENCE_SIGNING_KID:-}
+      EVIDENCE_SIGNING_NBF_MS: ${EVIDENCE_SIGNING_NBF_MS:-0}
+      EVIDENCE_SIGNING_RETIRED_KEYS: ${EVIDENCE_SIGNING_RETIRED_KEYS:-}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:7878/actuator/health/readiness"]
       interval: 10s
@@ -61,6 +67,10 @@ services:
       ADMIN_API_KEY: ${ADMIN_API_KEY:-admin-bootstrap-key}
       DASHBOARD_CORS_ORIGIN: ${DASHBOARD_CORS_ORIGIN:-http://localhost:5173,http://localhost:5174,http://localhost:5175}
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:-}
+      # Development only: admin and events refuse to start with a blank
+      # WEBHOOK_SECRET_ENCRYPTION_KEY unless plaintext webhook secrets are allowed.
+      # Set a base64 32-byte key (openssl rand -base64 32) to encrypt them here too.
+      WEBHOOK_SECRET_ALLOW_PLAINTEXT: ${WEBHOOK_SECRET_ALLOW_PLAINTEXT:-true}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:7979/actuator/health/readiness"]
       interval: 10s
@@ -83,6 +93,15 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ""
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:-}
+      # Development only: admin and events refuse to start with a blank
+      # WEBHOOK_SECRET_ENCRYPTION_KEY unless plaintext webhook secrets are allowed.
+      # Set a base64 32-byte key (openssl rand -base64 32) to encrypt them here too.
+      WEBHOOK_SECRET_ALLOW_PLAINTEXT: ${WEBHOOK_SECRET_ALLOW_PLAINTEXT:-true}
+      # Optional CyclesEvidence signing (private key lives only here). Set all
+      # three to enable; leave blank to run without evidence.
+      EVIDENCE_SERVER_ID: ${EVIDENCE_SERVER_ID:-}
+      EVIDENCE_SIGNING_SIGNER_DID: ${EVIDENCE_SIGNING_SIGNER_DID:-}
+      EVIDENCE_SIGNING_PRIVATE_KEY_HEX: ${EVIDENCE_SIGNING_PRIVATE_KEY_HEX:-}
       MANAGEMENT_PORT: 9980
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9980/actuator/health/readiness"]

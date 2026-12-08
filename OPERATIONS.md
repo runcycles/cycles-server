@@ -482,8 +482,56 @@ don't fit.
 
 In `docker-compose.full-stack.prod.yml`, `WEBHOOK_SECRET_ENCRYPTION_KEY` is
 required because admin writes webhook signing secrets and events decrypts them
-for delivery signing. The events worker is exposed on management port `9980`;
-do not publish its internal worker port `7980` on ingress.
+for delivery signing. Admin and events also run with
+`WEBHOOK_SECRET_ALLOW_PLAINTEXT=false`, so either refuses to start without the
+key. The development `docker-compose.full-stack.yml` sets
+`WEBHOOK_SECRET_ALLOW_PLAINTEXT=true` instead, because a blank key with the
+opt-out off stops admin and events at startup. In the production file the
+events worker's management port `9980` is reachable only on the Compose network
+(the development file publishes it on the host); do not publish it or the
+internal worker port `7980` on ingress.
+
+### Upgrading the full-stack Compose deployment
+
+The production full-stack file pins `cycles-server:0.1.25.62`,
+`cycles-server-admin:0.1.25.58` and `cycles-server-events:0.1.25.33`. Earlier
+versions of the file pinned admin `0.1.25.47` and events `0.1.25.20`. Every
+service depends only on Redis, so a plain `docker compose up -d` can start the
+new admin, and its startup sweep that encrypts webhook headers, before the
+other services are ready. An older admin writer can then erase encrypted
+headers, and an older events worker cannot read the new delivery queues. Use a
+maintenance window:
+
+1. Set one persistent base64 32-byte `WEBHOOK_SECRET_ENCRYPTION_KEY` for every
+   service. Events `0.1.25.25`+ blocks private webhook destinations by default.
+2. Stop every older events worker, including replicas outside this Compose
+   project. If evidence signing is enabled, first let those older workers drain
+   or recover `evidence:processing` (events `0.1.25.24` changed its members);
+   records in `evidence:pending` may stay queued.
+3. Upgrade and start `cycles-server` and `cycles-events`; wait for readiness.
+4. Drain and stop every older admin instance, including replicas and scheduled
+   jobs outside this Compose project.
+5. Take a Redis backup.
+6. Start the new `cycles-admin` and restore traffic after readiness.
+
+The full procedure with commands is in the cycles-dashboard
+[OPERATIONS.md](https://github.com/runcycles/cycles-dashboard/blob/main/OPERATIONS.md#from-a-bundle-with-admin-before-012556);
+see also the admin
+[upgrade guide](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.58/OPERATIONS.md#upgrading-to-admin-012556)
+and the events
+[dispatch-worker guide](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.33/OPERATIONS.md#upgrading-dispatch-workers).
+Its commands use the dashboard's `docker-compose.prod.yml`; from this repository
+run them with `-f docker-compose.full-stack.prod.yml`, because this repository's
+`docker-compose.prod.yml` defines only Redis and the runtime.
+Rolling back after the cutover needs a compatible admin writer or the
+pre-upgrade snapshot, and events below `0.1.25.28` needs the events rollback
+procedure.
+
+The pinned runtime `0.1.25.62` predates API key `scope_filter` enforcement
+(`0.1.25.63`) and budget-level `commit_overage_policy` resolution
+(`0.1.25.64`). Deployments that rely on scoped keys for isolation should move
+to the first published image that includes them; the release that publishes it
+updates these pins.
 
 ## Reservation list sorting (v0.1.25.12+)
 
