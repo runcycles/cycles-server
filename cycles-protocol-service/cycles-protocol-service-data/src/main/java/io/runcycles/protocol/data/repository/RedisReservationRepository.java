@@ -152,7 +152,7 @@ public class RedisReservationRepository {
                 Map<String, Object> tenantConfig = getTenantConfig(jedis, tenant);
                 List<String> affectedScopes = scopeService.deriveScopes(request.getSubject());
                 String scopePath = affectedScopes.get(affectedScopes.size() - 1);
-                String overagePolicy = resolveOveragePolicy(request.getOveragePolicy(), tenantConfig);
+                String overagePolicy = overagePolicyArgument(request.getOveragePolicy());
                 long effectiveTtl = resolveReservationTtl(request.getTtlMs(), tenantConfig);
                 int maxExtensions = resolveMaxExtensions(tenantConfig);
 
@@ -2105,12 +2105,11 @@ public class RedisReservationRepository {
         String overagePolicyTag = request.getOveragePolicy() != null ? request.getOveragePolicy().name() : "DEFAULT";
 
         try (Jedis jedis = jedisPool.getResource()) {
-            Map<String, Object> tenantConfig = getTenantConfig(jedis, tenant);
             String eventId = UUID.randomUUID().toString();
             List<String> affectedScopes = scopeService.deriveScopes(request.getSubject());
             String scopePath = affectedScopes.get(affectedScopes.size() - 1);
 
-            String eventOveragePolicy = resolveOveragePolicy(request.getOveragePolicy(), tenantConfig);
+            String eventOveragePolicy = overagePolicyArgument(request.getOveragePolicy());
 
             List<String> args = new ArrayList<>();
             args.add(eventId);
@@ -2164,6 +2163,12 @@ public class RedisReservationRepository {
                     (String) response.get("event_id") : eventId;
             }
             boolean idempotentReplay = luaReplay || !eventId.equals(responseEventId);
+            // event.lua reports the policy it resolved. A replayed receipt does not carry it and
+            // emits no event, so an inherited policy stays unknown (null) there.
+            Object scriptResolved = response.get("resolved_overage_policy");
+            String resolvedEventOveragePolicy = scriptResolved != null
+                ? scriptResolved.toString()
+                : INHERIT_OVERAGE_POLICY.equals(eventOveragePolicy) ? null : eventOveragePolicy;
 
             // Parse balances returned atomically from Lua (no extra round-trips)
             List<Balance> balances = parseLuaBalances(response, request.getActual().getUnit());
@@ -2193,7 +2198,7 @@ public class RedisReservationRepository {
                 .charged(charged)
                 .balances(balances)
                 .idempotentReplay(idempotentReplay)
-                .overagePolicy(eventOveragePolicy)
+                .overagePolicy(resolvedEventOveragePolicy)
                 .scopeDebtIncurred(scopeDebtIncurred)
                 .preRemaining(parsePreRemaining(response))
                 .preIsOverLimit(parsePreIsOverLimit(response))
@@ -2448,26 +2453,18 @@ public class RedisReservationRepository {
         return null;
     }
 
+    /** Policy argument telling reserve.lua / event.lua to resolve an inherited policy. */
+    static final String INHERIT_OVERAGE_POLICY = "INHERIT";
+
     /**
-     * Resolve the effective overage policy: use the request-level policy if provided,
-     * otherwise fall back to the tenant's default_commit_overage_policy, then ALLOW_IF_AVAILABLE.
+     * Policy argument for reserve.lua / event.lua (cycles-protocol-v0 0.1.25.19 RESOLUTION).
+     * An explicit request policy is passed as-is. Otherwise the scripts resolve it atomically from
+     * the current Redis state: the deepest derived scope's budget that sets commit_overage_policy,
+     * else the tenant record's default_commit_overage_policy, else ALLOW_IF_AVAILABLE. Governance
+     * policies are not evaluated by the runtime yet, so the policy level is not consulted.
      */
-    private String resolveOveragePolicy(Enums.CommitOveragePolicy requestPolicy, Map<String, Object> tenantConfig) {
-        if (requestPolicy != null) {
-            return requestPolicy.name();
-        }
-        if (tenantConfig != null) {
-            Object defaultPolicy = tenantConfig.get("default_commit_overage_policy");
-            if (defaultPolicy != null && !defaultPolicy.toString().isEmpty()) {
-                try {
-                    return Enums.CommitOveragePolicy.valueOf(defaultPolicy.toString()).name();
-                } catch (IllegalArgumentException e) {
-                    throw new CyclesProtocolException(Enums.ErrorCode.INVALID_REQUEST,
-                        "Invalid tenant default_commit_overage_policy: " + defaultPolicy, 400);
-                }
-            }
-        }
-        return "ALLOW_IF_AVAILABLE";
+    static String overagePolicyArgument(Enums.CommitOveragePolicy requestPolicy) {
+        return requestPolicy != null ? requestPolicy.name() : INHERIT_OVERAGE_POLICY;
     }
 
     /**

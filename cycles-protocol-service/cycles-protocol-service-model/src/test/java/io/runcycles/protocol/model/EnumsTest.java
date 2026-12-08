@@ -15,6 +15,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("Enums — wire-form annotations")
 class EnumsTest {
 
+    // ---- CommitOveragePolicy ----
+
+    @Test
+    @DisplayName("CommitOveragePolicy.fromJson accepts only the exact spec names")
+    void commitOveragePolicyFromJsonIsStrict() {
+        for (Enums.CommitOveragePolicy policy : Enums.CommitOveragePolicy.values()) {
+            assertThat(Enums.CommitOveragePolicy.fromJson(policy.name())).isEqualTo(policy);
+        }
+        for (String bad : new String[] {"2", "0", "reject", "", null}) {
+            assertThatThrownBy(() -> Enums.CommitOveragePolicy.fromJson(bad))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
     // ---- ReservationSortBy ----
 
     @Test

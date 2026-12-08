@@ -51,7 +51,23 @@ public class Enums {
     }
 
     public enum CommitOveragePolicy {
-        REJECT, ALLOW_IF_AVAILABLE, ALLOW_WITH_OVERDRAFT
+        REJECT, ALLOW_IF_AVAILABLE, ALLOW_WITH_OVERDRAFT;
+
+        /**
+         * Accepts only the exact spec names. Jackson's default enum handling would also map an
+         * ordinal ({@code 2} or {@code "2"}) to a constant, so a malformed request value could
+         * select a policy (cycles-protocol-v0 CommitOveragePolicy RESOLUTION gives a present
+         * request value first priority). Unknown values fail as a malformed body (400).
+         */
+        @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+        public static CommitOveragePolicy fromJson(String value) {
+            for (CommitOveragePolicy policy : values()) {
+                if (policy.name().equals(value)) {
+                    return policy;
+                }
+            }
+            throw new IllegalArgumentException("Invalid overage_policy: " + value);
+        }
     }
 
     /** YAML schema name: ReservationStatus */

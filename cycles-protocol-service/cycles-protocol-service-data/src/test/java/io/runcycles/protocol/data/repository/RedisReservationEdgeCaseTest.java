@@ -209,7 +209,7 @@ class RedisReservationEdgeCaseTest extends BaseRedisReservationRepositoryTest {
         }
 
         @Test
-        void shouldUseTenantsDefaultOveragePolicyWhenRequestOmits() throws Exception {
+        void shouldLeaveOmittedReservePolicyToTheScript() throws Exception {
             when(jedisPool.getResource()).thenReturn(jedis);
             doNothing().when(jedis).close();
             when(scopeService.deriveScopes(any())).thenReturn(defaultScopes());
@@ -231,7 +231,7 @@ class RedisReservationEdgeCaseTest extends BaseRedisReservationRepositoryTest {
 
             // ARGV[11] = args[10] = overage_policy
             String[] args = captureReserveArgs();
-            assertThat(args[10]).isEqualTo("ALLOW_IF_AVAILABLE");
+            assertThat(args[10]).isEqualTo("INHERIT");
         }
 
         @Test
@@ -281,7 +281,7 @@ class RedisReservationEdgeCaseTest extends BaseRedisReservationRepositoryTest {
             repository.createReservation(request, "acme");
 
             String[] args = captureReserveArgs();
-            assertThat(args[10]).isEqualTo("ALLOW_IF_AVAILABLE");
+            assertThat(args[10]).isEqualTo("INHERIT");
         }
 
         @Test
@@ -364,13 +364,11 @@ class RedisReservationEdgeCaseTest extends BaseRedisReservationRepositoryTest {
         }
 
         @Test
-        void shouldUseTenantsDefaultOveragePolicyForEvents() throws Exception {
+        void shouldLeaveOmittedEventPolicyToTheScript() throws Exception {
             when(jedisPool.getResource()).thenReturn(jedis);
             doNothing().when(jedis).close();
             when(scopeService.deriveScopes(any())).thenReturn(defaultScopes());
-            when(jedis.get("tenant:acme")).thenReturn(
-                    tenantJson("ALLOW_WITH_OVERDRAFT", null, null, null));
-
+            // The event path no longer reads the tenant record in Java: event.lua resolves the default.
             String luaResponse = objectMapper.writeValueAsString(Map.of("status", "ok"));
             when(luaScripts.eval(eq(jedis), eq("event"), eq("EVENT_SCRIPT"), any(String[].class))).thenReturn(luaResponse);
 
@@ -385,11 +383,12 @@ class RedisReservationEdgeCaseTest extends BaseRedisReservationRepositoryTest {
 
             // ARGV[9] = args[8] = overage_policy for events
             String[] args = captureEventArgs();
-            assertThat(args[8]).isEqualTo("ALLOW_WITH_OVERDRAFT");
+            assertThat(args[8]).isEqualTo("INHERIT");
         }
 
         @Test
-        void shouldRejectInvalidTenantDefaultOveragePolicy() throws Exception {
+        void shouldLeaveTenantDefaultValidationToTheScript() throws Exception {
+            // reserve.lua validates only the policy it selects, after replay and budget lookup.
             when(jedisPool.getResource()).thenReturn(jedis);
             doNothing().when(jedis).close();
             when(scopeService.deriveScopes(any())).thenReturn(defaultScopes());
@@ -402,11 +401,14 @@ class RedisReservationEdgeCaseTest extends BaseRedisReservationRepositoryTest {
             request.setAction(defaultAction());
             request.setEstimate(defaultEstimate());
 
+            when(luaScripts.eval(eq(jedis), eq("reserve"), eq("RESERVE_SCRIPT"), any(String[].class)))
+                    .thenReturn(objectMapper.writeValueAsString(Map.of(
+                            "error", "INVALID_REQUEST", "message", "Invalid overage_policy: ALLOW_ANYTHING")));
+
             assertThatThrownBy(() -> repository.createReservation(request, "acme"))
                     .isInstanceOf(io.runcycles.protocol.data.exception.CyclesProtocolException.class)
                     .hasFieldOrPropertyWithValue("errorCode", Enums.ErrorCode.INVALID_REQUEST);
-
-            verify(luaScripts, never()).eval(any(), eq("reserve"), anyString(), any(String[].class));
+            assertThat(captureReserveArgs()[10]).isEqualTo("INHERIT");
         }
 
         @Test
@@ -486,7 +488,7 @@ class RedisReservationEdgeCaseTest extends BaseRedisReservationRepositoryTest {
 
             // Verify fallback to ALLOW_IF_AVAILABLE
             String[] args = captureReserveArgs();
-            assertThat(args[10]).isEqualTo("ALLOW_IF_AVAILABLE");
+            assertThat(args[10]).isEqualTo("INHERIT");
         }
 
         @Test

@@ -66,8 +66,8 @@ public class EventController extends BaseController {
                 return ResponseEntity.status(HttpStatus.CREATED).body(response);
             }
             Actor actor = buildActor(httpRequest);
-            // The policy actually applied: request value, else the tenant default the
-            // repository resolved (NOT a hardcoded ALLOW_IF_AVAILABLE).
+            // The policy actually applied: the request value, else the budget or tenant
+            // default event.lua resolved (NOT a hardcoded ALLOW_IF_AVAILABLE).
             String policy = response.getOveragePolicy() != null
                     ? response.getOveragePolicy() : "ALLOW_IF_AVAILABLE";
             eventEmitter.emitBalanceEvents(response.getBalances(), tenant, actor,
