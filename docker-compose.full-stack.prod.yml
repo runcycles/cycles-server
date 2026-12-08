@@ -24,7 +24,7 @@ services:
 
   cycles-server:
     logging: *default-logging
-    image: ghcr.io/runcycles/cycles-server:0.1.25.60
+    image: ghcr.io/runcycles/cycles-server:0.1.25.62
     restart: unless-stopped
     ports:
       - "7878:7878"
@@ -41,6 +41,13 @@ services:
       SPRINGDOC_API_DOCS_ENABLED: "false"
       SPRINGDOC_SWAGGER_UI_ENABLED: "false"
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:?WEBHOOK_SECRET_ENCRYPTION_KEY must be set}
+      # Optional CyclesEvidence identity (public half). Set both, byte-identical
+      # to the cycles-events values; leave blank to run without evidence.
+      EVIDENCE_SERVER_ID: ${EVIDENCE_SERVER_ID:-}
+      EVIDENCE_SIGNING_SIGNER_DID: ${EVIDENCE_SIGNING_SIGNER_DID:-}
+      EVIDENCE_SIGNING_KID: ${EVIDENCE_SIGNING_KID:-}
+      EVIDENCE_SIGNING_NBF_MS: ${EVIDENCE_SIGNING_NBF_MS:-0}
+      EVIDENCE_SIGNING_RETIRED_KEYS: ${EVIDENCE_SIGNING_RETIRED_KEYS:-}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:7878/actuator/health/readiness"]
       interval: 10s
@@ -53,7 +60,7 @@ services:
 
   cycles-admin:
     logging: *default-logging
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.47
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.58
     restart: unless-stopped
     ports:
       - "7979:7979"
@@ -62,11 +69,16 @@ services:
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
       ADMIN_API_KEY: ${ADMIN_API_KEY:?ADMIN_API_KEY must be set}
+      EVENT_TTL_DAYS: ${EVENT_TTL_DAYS:-90}
+      DELIVERY_TTL_DAYS: ${DELIVERY_TTL_DAYS:-14}
+      AUDIT_SAMPLE_UNAUTHENTICATED: ${AUDIT_SAMPLE_UNAUTHENTICATED:-100}
+      AUTH_FAILURE_RATE_LIMIT_ENABLED: "true"
+      AUTH_FAILURE_RATE_LIMIT_MAX_PER_MINUTE: ${AUTH_FAILURE_RATE_LIMIT_MAX_PER_MINUTE:-300}
       DASHBOARD_CORS_ORIGIN: ${DASHBOARD_CORS_ORIGIN:-}
       JAVA_OPTS: "-XX:MaxRAMPercentage=75 -XX:+UseG1GC -XX:+UseStringDeduplication"
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:?WEBHOOK_SECRET_ENCRYPTION_KEY must be set}
-      WEBHOOK_SECRET_ENCRYPTION_REQUIRED: "true"
+      WEBHOOK_SECRET_ALLOW_PLAINTEXT: "false"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:7979/actuator/health/readiness"]
       interval: 10s
@@ -79,7 +91,7 @@ services:
 
   cycles-events:
     logging: *default-logging
-    image: ghcr.io/runcycles/cycles-server-events:0.1.25.20
+    image: ghcr.io/runcycles/cycles-server-events:0.1.25.33
     restart: unless-stopped
     # Management port 9980 (health + Prometheus) is deliberately NOT published
     # to the host: the events worker's actuator is unauthenticated by design
@@ -94,6 +106,12 @@ services:
       JAVA_OPTS: "-XX:MaxRAMPercentage=75 -XX:+UseG1GC -XX:+UseStringDeduplication"
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       WEBHOOK_SECRET_ENCRYPTION_KEY: ${WEBHOOK_SECRET_ENCRYPTION_KEY:?WEBHOOK_SECRET_ENCRYPTION_KEY must be set}
+      WEBHOOK_SECRET_ALLOW_PLAINTEXT: "false"
+      # Optional CyclesEvidence signing (private key lives only here). Set all
+      # three to enable; leave blank to run without evidence.
+      EVIDENCE_SERVER_ID: ${EVIDENCE_SERVER_ID:-}
+      EVIDENCE_SIGNING_SIGNER_DID: ${EVIDENCE_SIGNING_SIGNER_DID:-}
+      EVIDENCE_SIGNING_PRIVATE_KEY_HEX: ${EVIDENCE_SIGNING_PRIVATE_KEY_HEX:-}
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9980/actuator/health/readiness"]
       interval: 10s
