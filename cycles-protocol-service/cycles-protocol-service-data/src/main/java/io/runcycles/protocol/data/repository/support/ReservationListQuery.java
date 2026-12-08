@@ -1,10 +1,13 @@
 package io.runcycles.protocol.data.repository.support;
 
+import io.runcycles.protocol.data.util.ScopeFilterMatcher;
 import io.runcycles.protocol.data.util.ScopePathMatcher;
 import io.runcycles.protocol.model.ReservationInclude;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -55,10 +58,27 @@ public record ReservationListQuery(
     public String filterHash() {
         // Include is projection-only and deliberately excluded. Preserve the
         // established argument order so cursors remain valid across upgrades.
-        return FilterHasher.hash(tenant, idempotencyKey, status,
+        // A key scope_filter binds the cursor too, appended to the tenant component only
+        // when present so unrestricted cursors keep their established hash.
+        String tenantBinding = scopes.keyScopeFilter().isEmpty()
+            ? tenant
+            : tenant + "|sf=" + canonicalFilterBinding(scopes.keyScopeFilter());
+        return FilterHasher.hash(tenantBinding, idempotencyKey, status,
             scopes.workspace(), scopes.app(), scopes.workflow(), scopes.agent(), scopes.toolset(),
             createdAt.from(), createdAt.to(), expiresAt.from(), expiresAt.to(),
             finalizedAt.from(), finalizedAt.to());
+    }
+
+    /**
+     * Unambiguous, order-independent encoding of a key scope_filter: entries are sorted and
+     * length-prefixed (null as "-"), so no two distinct filters share a binding and
+     * reordering equivalent alternatives keeps a cursor valid.
+     */
+    static String canonicalFilterBinding(List<String> filter) {
+        return filter.stream()
+            .map(e -> e == null ? "-" : e.length() + ":" + e)
+            .sorted()
+            .collect(java.util.stream.Collectors.joining(";"));
     }
 
     private static Set<ReservationInclude> immutableIncludes(Set<ReservationInclude> source) {
@@ -70,6 +90,9 @@ public record ReservationListQuery(
 
     public static final class ScopeFilters {
         public static final ScopeFilters NONE = new ScopeFilters(null, null, null, null, null);
+
+        /** API key scope_filter (spec 0.1.25.17); empty when the caller is unrestricted. */
+        private final List<String> keyScopeFilter;
 
         private final String workspace;
         private final String app;
@@ -84,6 +107,13 @@ public record ReservationListQuery(
 
         public ScopeFilters(String workspace, String app, String workflow,
                             String agent, String toolset) {
+            this(workspace, app, workflow, agent, toolset, null);
+        }
+
+        public ScopeFilters(String workspace, String app, String workflow,
+                            String agent, String toolset, List<String> keyScopeFilter) {
+            this.keyScopeFilter = keyScopeFilter == null ? List.of()
+                : Collections.unmodifiableList(new ArrayList<>(keyScopeFilter));
             this.workspace = workspace;
             this.app = app;
             this.workflow = workflow;
@@ -101,10 +131,16 @@ public record ReservationListQuery(
         public String workflow() { return workflow; }
         public String agent() { return agent; }
         public String toolset() { return toolset; }
+        public List<String> keyScopeFilter() { return keyScopeFilter; }
 
         public boolean any() {
             return workspace != null || app != null || workflow != null
-                || agent != null || toolset != null;
+                || agent != null || toolset != null || !keyScopeFilter.isEmpty();
+        }
+
+        /** Same request filters, additionally restricted by an API key scope_filter. */
+        public ScopeFilters withKeyScopeFilter(List<String> filter) {
+            return new ScopeFilters(workspace, app, workflow, agent, toolset, filter);
         }
 
         public boolean matches(String scopePath) {
@@ -113,7 +149,8 @@ public record ReservationListQuery(
                 && matchesSegment(normalized, appSegment)
                 && matchesSegment(normalized, workflowSegment)
                 && matchesSegment(normalized, agentSegment)
-                && matchesSegment(normalized, toolsetSegment);
+                && matchesSegment(normalized, toolsetSegment)
+                && ScopeFilterMatcher.permits(keyScopeFilter, normalized);
         }
 
         private static String segment(String kind, String value) {
@@ -132,19 +169,20 @@ public record ReservationListQuery(
                 && Objects.equals(app, that.app)
                 && Objects.equals(workflow, that.workflow)
                 && Objects.equals(agent, that.agent)
-                && Objects.equals(toolset, that.toolset);
+                && Objects.equals(toolset, that.toolset)
+                && Objects.equals(keyScopeFilter, that.keyScopeFilter);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(workspace, app, workflow, agent, toolset);
+            return Objects.hash(workspace, app, workflow, agent, toolset, keyScopeFilter);
         }
 
         @Override
         public String toString() {
             return "ScopeFilters[workspace=" + workspace + ", app=" + app
                 + ", workflow=" + workflow + ", agent=" + agent
-                + ", toolset=" + toolset + "]";
+                + ", toolset=" + toolset + ", keyScopeFilter=" + keyScopeFilter + "]";
         }
     }
 
@@ -198,7 +236,12 @@ public record ReservationListQuery(
         public Builder status(String value) { this.status = value; return this; }
         public Builder scopes(String workspace, String app, String workflow,
                               String agent, String toolset) {
-            this.scopes = new ScopeFilters(workspace, app, workflow, agent, toolset);
+            this.scopes = new ScopeFilters(workspace, app, workflow, agent, toolset,
+                this.scopes.keyScopeFilter());
+            return this;
+        }
+        public Builder keyScopeFilter(List<String> filter) {
+            this.scopes = this.scopes.withKeyScopeFilter(filter);
             return this;
         }
         public Builder cursor(String value) { this.startCursor = value; return this; }

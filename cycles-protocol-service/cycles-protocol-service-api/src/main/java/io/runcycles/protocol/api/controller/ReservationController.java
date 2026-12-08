@@ -78,6 +78,7 @@ public class ReservationController extends BaseController{
         validateIdempotencyHeader(idempotencyHeader, request.getIdempotencyKey());
         // Spec: validate subject.tenant against auth, but effective tenant always comes from auth context
         authorizeTenant(request.getSubject().getTenant());
+        enforceSubjectScopeFilter(request.getSubject());
         String tenant = extractAuthTenantId();
         // CyclesEvidence: emitting + stamping cycles_evidence + idempotent caching all happen
         // inside createReservation (the idempotent unit), covering reserve AND dry_run; the
@@ -89,6 +90,8 @@ public class ReservationController extends BaseController{
             emitLiveDenialEvent(denial, request, tenant, httpRequest);
             throw denial;
         }
+        enforceReplayScopeFilter(response.isIdempotentReplay(), response.getScopePath(),
+                response.getAffectedScopes());
         try {
             // Idempotent replay: the original create already emitted its events (the
             // RESERVATION_DENIED deny event and any budget-state transition events);
@@ -190,6 +193,18 @@ public class ReservationController extends BaseController{
                 : extractAuthTenantId();
     }
 
+    /**
+     * Spec 0.1.25.17: a scope-filtered key may only commit/release/extend reservations whose
+     * scope_path matches its filter. Unrestricted keys and admin callers skip the lookup, so
+     * the hot path gains no Redis round-trip. The read enforces tenant ownership (403) and
+     * existence (404) exactly as the mutation would, and leaves lifecycle errors (expired,
+     * finalized) to the mutation itself.
+     */
+    private void enforceReservationScopeFilter(String reservationId, String tenant) {
+        if (!hasScopeFilter()) return;
+        enforceScopeFilter(repository.findReservationScopePath(reservationId, tenant));
+    }
+
     @GetMapping("/{reservation_id}")
     @Operation(operationId = "getReservation", summary = "Get reservation by ID")
     public ResponseEntity<ReservationDetail> get(
@@ -199,6 +214,11 @@ public class ReservationController extends BaseController{
         // Ownership is enforced inside the single read (null = admin, any tenant).
         String expectedTenant = isAdminAuth() ? null : extractAuthTenantId();
         logRequest(LOG, httpRequest, "GET /v1/reservations/{reservation_id}", expectedTenant, reservationId);
+        // Scope authorization precedes lifecycle errors: an out-of-filter reservation is 403
+        // whether or not it has expired (spec 0.1.25.17).
+        if (hasScopeFilter()) {
+            enforceScopeFilter(repository.findReservationScopePath(reservationId, expectedTenant));
+        }
         ReservationDetail detail = repository.getReservationById(reservationId, expectedTenant);
         return ResponseEntity.ok(detail);
     }
@@ -217,6 +237,7 @@ public class ReservationController extends BaseController{
         validateIdempotencyHeader(idempotencyHeader, request.getIdempotencyKey());
         String tenant = resolveReservationTenant(reservationId);
         logRequest(LOG, httpRequest, "POST /v1/reservations/{reservation_id}/commit", tenant, reservationId);
+        enforceReservationScopeFilter(reservationId, tenant);
         CommitResponse response = repository.commitReservation(reservationId, request, tenant,
                 resolveTraceId(httpRequest));
         // Idempotent replay: the original commit already emitted its events; do not re-emit.
@@ -277,6 +298,7 @@ public class ReservationController extends BaseController{
         validateIdempotencyHeader(idempotencyHeader, request.getIdempotencyKey());
         String tenant = resolveReservationTenant(reservationId);
         logRequest(LOG, httpRequest, "POST /v1/reservations/{reservation_id}/release", tenant, reservationId);
+        enforceReservationScopeFilter(reservationId, tenant);
         String actorType = isAdminAuth() ? "admin_on_behalf_of" : "tenant";
         String safeReason = request.getReason() != null
                 ? request.getReason().replaceAll("[\\r\\n]", " ") : null;
@@ -325,6 +347,7 @@ public class ReservationController extends BaseController{
         validateIdempotencyHeader(idempotencyHeader, request.getIdempotencyKey());
         String tenant = resolveReservationTenant(reservationId);
         logRequest(LOG, httpRequest, "POST /v1/reservations/{reservation_id}/extend", tenant, reservationId);
+        enforceReservationScopeFilter(reservationId, tenant);
         ReservationExtendResponse response = repository.extendReservation(reservationId, request, tenant);
         return ResponseEntity.ok(response);
     }
@@ -443,6 +466,15 @@ public class ReservationController extends BaseController{
                     safeLogValue(sortBy), safeLogValue(sortDir), fromMs, toMs, expiresFromMs, expiresToMs,
                     finalizedFromMs, finalizedToMs, safeLogValue(includeFields), resolveRequestId(httpRequest),
                     resolveTraceId(httpRequest));
+        }
+        // Spec 0.1.25.17: a scope-filtered key only sees reservations inside its filter. The
+        // repository applies the filter before choosing the page boundary, so neither the
+        // rows nor the cursor reveal an out-of-filter reservation.
+        if (hasScopeFilter()) {
+            return ResponseEntity.ok(repository.listReservationsWithinScopeFilter(effectiveTenant,
+                    idempotencyKey, status, workspace, app, workflow, agent, toolset, limit, cursor,
+                    sortBy, sortDir, fromMs, toMs, expiresFromMs, expiresToMs, finalizedFromMs,
+                    finalizedToMs, includeFields, activeScopeFilter()));
         }
         return ResponseEntity.ok(repository.listReservations(effectiveTenant, idempotencyKey,
                 status, workspace, app, workflow, agent, toolset, limit, cursor, sortBy, sortDir,

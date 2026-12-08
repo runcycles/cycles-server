@@ -1,6 +1,7 @@
 package io.runcycles.protocol.data.repository;
 
 import io.runcycles.protocol.data.exception.CyclesProtocolException;
+import io.runcycles.protocol.data.exception.ReplayUnavailableException;
 import io.runcycles.protocol.data.metrics.CyclesMetrics;
 import io.runcycles.protocol.data.repository.support.BudgetIndexCursor;
 import io.runcycles.protocol.data.repository.support.ReservationListQuery;
@@ -11,6 +12,7 @@ import io.runcycles.protocol.data.service.ReservationCreatedAtIndexService;
 import io.runcycles.protocol.data.service.ScopeDerivationService;
 import io.runcycles.protocol.data.util.HashProjections;
 import io.runcycles.protocol.data.util.LogSanitizer;
+import io.runcycles.protocol.data.util.ScopeFilterMatcher;
 import io.runcycles.protocol.data.util.ScopePathMatcher;
 import io.runcycles.protocol.model.*;
 import io.runcycles.protocol.model.audit.AuditLogEntry;
@@ -1664,10 +1666,32 @@ public class RedisReservationRepository {
                                                     Long expiresFromMs, Long expiresToMs,
                                                     Long finalizedFromMs, Long finalizedToMs,
                                                     Set<ReservationInclude> include) {
+        return listReservationsWithinScopeFilter(tenant, idempotencyKey, status, workspace, app,
+            workflow, agent, toolset, limit, startCursor, sortBy, sortDir, fromMs, toMs,
+            expiresFromMs, expiresToMs, finalizedFromMs, finalizedToMs, include, null);
+    }
+
+    /**
+     * Lists reservations visible to an API key with a scope_filter (cycles-protocol-v0
+     * 0.1.25.17). Out-of-filter rows are excluded inside the query, before the page
+     * boundary is chosen, so neither the page nor its cursor refers to a hidden row. A null
+     * or empty filter is unrestricted.
+     */
+    public ReservationListResponse listReservationsWithinScopeFilter(String tenant, String idempotencyKey,
+                                                    String status, String workspace, String app,
+                                                    String workflow, String agent, String toolset,
+                                                    int limit, String startCursor,
+                                                    String sortBy, String sortDir,
+                                                    Long fromMs, Long toMs,
+                                                    Long expiresFromMs, Long expiresToMs,
+                                                    Long finalizedFromMs, Long finalizedToMs,
+                                                    Set<ReservationInclude> include,
+                                                    List<String> keyScopeFilter) {
         ReservationListQuery query = ReservationListQuery.builder(tenant, limit)
             .idempotencyKey(idempotencyKey)
             .status(status)
             .scopes(workspace, app, workflow, agent, toolset)
+            .keyScopeFilter(keyScopeFilter)
             .cursor(startCursor)
             .sort(sortBy, sortDir)
             .createdAt(fromMs, toMs)
@@ -1681,6 +1705,19 @@ public class RedisReservationRepository {
     public BalanceResponse getBalances(String tenant, String workspace, String app,
                                             String workflow, String agent, String toolset,
                                             boolean includeChildren, int limit, String startCursor) {
+        return getBalancesWithinScopeFilter(tenant, workspace, app, workflow, agent, toolset,
+            includeChildren, limit, startCursor, null);
+    }
+
+    /**
+     * Balance query for an API key with a scope_filter (cycles-protocol-v0 0.1.25.17).
+     * Out-of-filter budgets are skipped while the page is assembled, so the cursor never
+     * names a hidden budget key. A null or empty filter is unrestricted.
+     */
+    public BalanceResponse getBalancesWithinScopeFilter(String tenant, String workspace, String app,
+                                            String workflow, String agent, String toolset,
+                                            boolean includeChildren, int limit, String startCursor,
+                                            List<String> keyScopeFilter) {
         // Pre-lowercase filter params once (scope paths are already lowercased at creation)
         List<String> requiredSegments = new ArrayList<>();
         requiredSegments.add("tenant:" + tenant.toLowerCase());
@@ -1698,7 +1735,8 @@ public class RedisReservationRepository {
             if (indexResumeKey != null || (useGovernanceBudgetIndex && !scanCursor)) {
                 Set<String> indexed = jedis.smembers("budgets:" + tenant);
                 if (indexed != null && !indexed.isEmpty()) {
-                    return getBalancesFromIndex(jedis, indexed, indexResumeKey, requiredSegments, limit);
+                    return getBalancesFromIndex(jedis, indexed, indexResumeKey, requiredSegments, limit,
+                            keyScopeFilter);
                 }
                 if (indexResumeKey != null) {
                     // Index vanished mid-pagination: nothing further to page through.
@@ -1730,7 +1768,8 @@ public class RedisReservationRepository {
                     batchOffset = 0;
                     for (int i = startIndex; i < keys.size(); i++) {
                         String key = keys.get(i);
-                        Balance balance = toMatchingBalance(key, responses.get(key), requiredSegments);
+                        Balance balance = toMatchingBalance(key, responses.get(key), requiredSegments,
+                                keyScopeFilter);
                         if (balance == null) continue;
                         balances.add(balance);
 
@@ -1768,7 +1807,8 @@ public class RedisReservationRepository {
      * pagination), so pages stay stable when budgets are added or removed between requests.
      */
     private BalanceResponse getBalancesFromIndex(Jedis jedis, Set<String> indexed, String resumeAfterKey,
-                                                 List<String> requiredSegments, int limit) {
+                                                 List<String> requiredSegments, int limit,
+                                                 List<String> keyScopeFilter) {
         List<String> keys = new ArrayList<>(indexed.size());
         for (String key : indexed) {
             if (resumeAfterKey == null || key.compareTo(resumeAfterKey) > 0) keys.add(key);
@@ -1787,7 +1827,7 @@ public class RedisReservationRepository {
 
             for (int i = 0; i < batch.size(); i++) {
                 String key = batch.get(i);
-                Balance balance = toMatchingBalance(key, responses.get(i), requiredSegments);
+                Balance balance = toMatchingBalance(key, responses.get(i), requiredSegments, keyScopeFilter);
                 if (balance == null) continue;
                 balances.add(balance);
                 if (balances.size() >= limit) {
@@ -1807,7 +1847,8 @@ public class RedisReservationRepository {
      * malformed, or does not carry every required scope segment. Segment checks are exact
      * (tenant "acme" must not match "tenant:acme-corp").
      */
-    private Balance toMatchingBalance(String key, Response<Map<String, String>> row, List<String> requiredSegments) {
+    private Balance toMatchingBalance(String key, Response<Map<String, String>> row, List<String> requiredSegments,
+                                      List<String> keyScopeFilter) {
         try {
             Map<String, String> budget = row.get();
             if (budget == null || budget.isEmpty()) return null;
@@ -1820,6 +1861,8 @@ public class RedisReservationRepository {
             for (String segment : requiredSegments) {
                 if (!ScopePathMatcher.hasExactSegment(trueScope, segment)) return null;
             }
+            // Spec 0.1.25.17: budgets outside the caller's API key scope_filter are not visible.
+            if (!ScopeFilterMatcher.permits(keyScopeFilter, trueScope)) return null;
 
             Enums.UnitEnum unit = Enums.UnitEnum.valueOf(budget.get("unit"));
 
@@ -2095,14 +2138,32 @@ public class RedisReservationRepository {
             Map<String, Object> response = objectMapper.readValue(result.toString(), Map.class);
             LOG.debug("Event response: {}", response);
 
+            // event.lua wraps a replay with an explicit flag and the authoritative mapped
+            // event id; the stored receipt rides inside, unchanged.
+            boolean luaReplay = Boolean.TRUE.equals(response.get("idempotent_replay"));
+            String originalEventId = null;
+            if (luaReplay) {
+                originalEventId = (String) response.get("original_event_id");
+                response = objectMapper.readValue((String) response.get("response"), Map.class);
+            }
+
+            if (Boolean.TRUE.equals(response.get("replay_unavailable"))) {
+                throw new ReplayUnavailableException(String.valueOf(response.get("message")),
+                        (String) response.get("original_event_id"));
+            }
             if (response.containsKey("error")) {
                 handleScriptError(response);
             }
 
-            // On idempotency hit, Lua returns existing event_id
-            String responseEventId = response.containsKey("event_id") ?
-                (String) response.get("event_id") : eventId;
-            boolean idempotentReplay = !eventId.equals(responseEventId);
+            String responseEventId;
+            if (luaReplay && originalEventId != null) {
+                responseEventId = originalEventId;
+            } else {
+                // Unwrapped scripts (rolling upgrade) signal a hit with a foreign event_id.
+                responseEventId = response.containsKey("event_id") ?
+                    (String) response.get("event_id") : eventId;
+            }
+            boolean idempotentReplay = luaReplay || !eventId.equals(responseEventId);
 
             // Parse balances returned atomically from Lua (no extra round-trips)
             List<Balance> balances = parseLuaBalances(response, request.getActual().getUnit());
@@ -2147,6 +2208,61 @@ public class RedisReservationRepository {
                     overagePolicyTag, e);
             metrics.recordEvent(tenant, "DENY", "INTERNAL_ERROR", overagePolicyTag);
             throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Reads only a reservation's scope_path for API key scope_filter enforcement
+     * (cycles-protocol-v0 0.1.25.17). Ownership is checked like getReservationById:
+     * absent is 404, another tenant's reservation is 403 (skipped when expectedTenant is
+     * null). Unlike getReservationById it does not reject EXPIRED reservations, so the
+     * mutation that follows keeps its own lifecycle errors.
+     */
+    public String findReservationScopePath(String reservationId, String expectedTenant) {
+        try (Jedis jedis = jedisPool.getResource()) {
+            List<String> values = jedis.hmget("reservation:res_" + reservationId, "tenant", "scope_path");
+            String tenant = values == null ? null : values.get(0);
+            if (tenant == null) {
+                throw CyclesProtocolException.notFound(reservationId);
+            }
+            if (expectedTenant != null && !expectedTenant.equals(tenant)) {
+                throw CyclesProtocolException.reservationOwnedByAnotherTenant();
+            }
+            return values.get(1);
+        } catch (CyclesProtocolException e) {
+            throw e;
+        } catch (Exception e) {
+            LOG.error("Failed to read reservation scope: reservationId={}", LogSanitizer.sanitize(reservationId), e);
+            throw new RuntimeException("Failed to read reservation scope", e);
+        }
+    }
+
+    /**
+     * The stored scope_path of an event, used to authorize an idempotent replay for an API
+     * key with a scope_filter (spec 0.1.25.17). Returns null when the event hash is missing
+     * or belongs to another tenant, so the caller fails closed.
+     */
+    public String findEventScopePath(String eventId, String expectedTenant) {
+        if (eventId == null) return null;
+        try (Jedis jedis = jedisPool.getResource()) {
+            List<String> values = jedis.hmget("event:evt_" + eventId, "tenant", "scope_path");
+            if (values == null || values.get(0) == null || !values.get(0).equals(expectedTenant)) {
+                return null;
+            }
+            return values.get(1);
+        } catch (redis.clients.jedis.exceptions.JedisDataException e) {
+            // Only WRONGTYPE means the record is unreadable: a legacy event key of the wrong
+            // Redis type cannot prove its scope, so the caller fails closed (403). Other data
+            // errors (BUSY, LOADING, ...) are storage failures and stay 5xx per the spec.
+            String message = e.getMessage();
+            if (message != null && message.startsWith("WRONGTYPE")) {
+                return null;
+            }
+            LOG.error("Failed to read event scope: eventId={}", LogSanitizer.sanitize(eventId), e);
+            throw new RuntimeException("Failed to read event scope", e);
+        } catch (Exception e) {
+            LOG.error("Failed to read event scope: eventId={}", LogSanitizer.sanitize(eventId), e);
+            throw new RuntimeException("Failed to read event scope", e);
         }
     }
 

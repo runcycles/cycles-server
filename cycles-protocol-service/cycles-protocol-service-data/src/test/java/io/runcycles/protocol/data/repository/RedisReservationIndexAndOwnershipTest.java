@@ -69,6 +69,23 @@ class RedisReservationIndexAndOwnershipTest extends BaseRedisReservationReposito
         }
 
         @Test
+        void keyScopeFilterIsAppliedBeforeThePageBoundary() {
+            stubConnection();
+            seedThreeIndexedBudgets();
+
+            BalanceResponse page = repository.getBalancesWithinScopeFilter("acme", null, null, null, null, null,
+                true, 1, null, List.of("app:b"));
+            assertThat(page.getBalances()).extracting(Balance::getScopePath).containsExactly("tenant:acme/app:b");
+            // The cursor names the last VISIBLE budget, never a filtered-out one.
+            assertThat(BudgetIndexCursor.decode(page.getNextCursor())).isEqualTo(K_APP_B);
+
+            BalanceResponse all = repository.getBalancesWithinScopeFilter("acme", null, null, null, null, null,
+                true, 100, null, List.of("app:a"));
+            assertThat(all.getBalances()).extracting(Balance::getScopePath).containsExactly("tenant:acme/app:a");
+            assertThat(all.getNextCursor()).isNull();
+        }
+
+        @Test
         void paginatesWithKeysetCursor() {
             stubConnection();
             seedThreeIndexedBudgets();

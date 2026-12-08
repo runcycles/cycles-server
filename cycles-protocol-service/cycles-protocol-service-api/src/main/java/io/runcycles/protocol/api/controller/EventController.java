@@ -44,8 +44,23 @@ public class EventController extends BaseController {
         validateIdempotencyHeader(idempotencyHeader, request.getIdempotencyKey());
         // Spec: validate subject.tenant against auth, but effective tenant always comes from auth context
         authorizeTenant(request.getSubject().getTenant());
+        enforceSubjectScopeFilter(request.getSubject());
         String tenant = extractAuthTenantId();
-        EventCreateResponse response = repository.createEvent(request, tenant);
+        EventCreateResponse response;
+        try {
+            response = repository.createEvent(request, tenant);
+        } catch (io.runcycles.protocol.data.exception.ReplayUnavailableException unavailable) {
+            // Authorize against the original event's stored scope before the 500; when it
+            // cannot be read, a scoped key fails closed with 403.
+            if (hasScopeFilter()) {
+                enforceReplayScopeFilter(true,
+                        repository.findEventScopePath(unavailable.getOriginalId(), tenant), null);
+            }
+            throw unavailable;
+        }
+        if (response.isIdempotentReplay() && hasScopeFilter()) {
+            enforceReplayScopeFilter(true, repository.findEventScopePath(response.getEventId(), tenant), null);
+        }
         try {
             if (response.isIdempotentReplay()) {
                 return ResponseEntity.status(HttpStatus.CREATED).body(response);

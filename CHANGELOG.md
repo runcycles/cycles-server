@@ -14,6 +14,11 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. "Internal signature changes" (e.g. Java method parameters) are
 called out but are not breaking to API clients.
 
+## [0.1.25.63] — 2026-12-08
+
+- **Security: API key `scope_filter` is now enforced on runtime endpoints** (cycles-protocol runtime spec 0.1.25.17). A key with a scope filter can only reserve, decide, post events, and read or mutate reservations whose scope path matches the filter; other requests return 403 `FORBIDDEN`, including expired out-of-filter reservations and idempotent replays whose original scope is outside the filter (a permitted retry with a detectably different payload still gets 409 `IDEMPOTENCY_MISMATCH`). On the runtime, filter entries are matched exactly (case-sensitive) against the lowercase canonical scope path, so an uppercase entry matches nothing. Reservation lists and balance queries omit out-of-filter rows before paging, so cursors never refer to hidden rows. Keys without a filter are unaffected.
+- **Upgrade note:** keys whose filters were previously ignored on the runtime will start receiving 403 for out-of-filter subjects. Review key filters with the governance API (`GET /v1/admin/api-keys`) before upgrading; enforcement cannot be switched off. Sorted list cursors (`sort_by`/`sort_dir`) held by scoped keys across the upgrade return 400 `INVALID_REQUEST` and must restart from the first page.
+
 ## [0.1.25.62] — 2026-11-28
 
 - Concurrent requests presenting the same API key now share one BCrypt verification per server instance when its cache entry expires. This reduces contention on the authentication path. Each request still checks the current key and tenant records.

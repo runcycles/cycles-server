@@ -53,7 +53,13 @@ public class BalanceController extends BaseController{
                     resolveRequestId(httpRequest), resolveTraceId(httpRequest), isAdminAuth());
         }
         authorizeTenant(effectiveTenant);
-        BalanceResponse response = repository.getBalances(effectiveTenant, workspace, app, workflow, agent, toolset, includeChildren, limit, cursor);
+        // Spec 0.1.25.17: a scope-filtered key only sees budgets inside its filter, applied
+        // while the page is assembled so the cursor never names a hidden budget.
+        BalanceResponse response = hasScopeFilter()
+                ? repository.getBalancesWithinScopeFilter(effectiveTenant, workspace, app, workflow, agent,
+                        toolset, includeChildren, limit, cursor, activeScopeFilter())
+                : repository.getBalances(effectiveTenant, workspace, app, workflow, agent, toolset,
+                        includeChildren, limit, cursor);
         return ResponseEntity.ok(response);
     }
 }

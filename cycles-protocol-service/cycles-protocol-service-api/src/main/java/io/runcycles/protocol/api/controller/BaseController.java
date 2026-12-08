@@ -2,9 +2,11 @@ package io.runcycles.protocol.api.controller;
 
 import io.runcycles.protocol.api.auth.AdminApiKeyAuthentication;
 import io.runcycles.protocol.api.auth.ApiKeyAuthentication;
+import io.runcycles.protocol.data.util.ScopeFilterMatcher;
 import io.runcycles.protocol.api.filter.RequestIdFilter;
 import io.runcycles.protocol.api.filter.TraceContextFilter;
 import io.runcycles.protocol.data.exception.CyclesProtocolException;
+import io.runcycles.protocol.data.service.ScopeDerivationService;
 import io.runcycles.protocol.data.util.TraceContext;
 import io.runcycles.protocol.model.Enums;
 import io.runcycles.protocol.model.Subject;
@@ -17,6 +19,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.util.List;
 
 abstract public class BaseController {
     private static final Logger LOG = LoggerFactory.getLogger(BaseController.class);
@@ -35,6 +39,75 @@ abstract public class BaseController {
      */
     @Value("${cycles.auth.enforce-permissions:true}")
     private boolean enforcePermissions = true;
+
+    /** Stateless; used to build the canonical subject scope path without bean wiring. */
+    private static final ScopeDerivationService SCOPE_PATHS = new ScopeDerivationService();
+
+    /**
+     * The scope_filter of the authenticated tenant key, or an empty list when the
+     * request is unrestricted (no filter, or admin-on-behalf-of). The rule is normative
+     * (cycles-protocol-v0 0.1.25.17), so there is deliberately no switch to disable it;
+     * a key with a wrong filter is corrected through the governance API.
+     */
+    protected List<String> activeScopeFilter() {
+        if (isAdminAuth()) return List.of();
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof ApiKeyAuthentication apiAuth) {
+            return apiAuth.getScopeFilter();
+        }
+        return List.of();
+    }
+
+    /** True when the authenticated key restricts which scopes it may touch. */
+    protected boolean hasScopeFilter() {
+        return !ScopeFilterMatcher.isUnrestricted(activeScopeFilter());
+    }
+
+    /**
+     * Spec 0.1.25.17: reserve (incl. dry_run), decide and events require the canonical
+     * scope path of the request subject to match the key's scope_filter.
+     */
+    protected void enforceSubjectScopeFilter(Subject subject) {
+        List<String> filter = activeScopeFilter();
+        if (ScopeFilterMatcher.isUnrestricted(filter)) return;
+        enforceScopePath(filter, SCOPE_PATHS.buildScopePath(subject));
+    }
+
+    /**
+     * Spec 0.1.25.17: get/commit/release/extend require the reservation's scope_path to
+     * match the key's scope_filter.
+     */
+    protected void enforceScopeFilter(String scopePath) {
+        List<String> filter = activeScopeFilter();
+        if (ScopeFilterMatcher.isUnrestricted(filter)) return;
+        enforceScopePath(filter, scopePath);
+    }
+
+    /**
+     * Spec 0.1.25.17: scope authorization precedes idempotent replay. The subject was
+     * checked before the write, but a replay returns the ORIGINAL receipt, which can
+     * belong to another scope when the stored payload hash is unavailable. A scoped key
+     * therefore re-checks the replayed receipt's leaf scope; an unknown scope fails closed.
+     */
+    protected void enforceReplayScopeFilter(boolean replay, String leafScopePath, List<String> affectedScopes) {
+        if (!replay) return;
+        List<String> filter = activeScopeFilter();
+        if (ScopeFilterMatcher.isUnrestricted(filter)) return;
+        String leaf = leafScopePath;
+        if (leaf == null && affectedScopes != null && !affectedScopes.isEmpty()) {
+            leaf = affectedScopes.get(affectedScopes.size() - 1);
+        }
+        enforceScopePath(filter, leaf);
+    }
+
+    private void enforceScopePath(List<String> filter, String scopePath) {
+        if (!ScopeFilterMatcher.permits(filter, scopePath)) {
+            // Generic message: echoing a stored scope_path would disclose the very
+            // scope the key is not allowed to see.
+            throw new CyclesProtocolException(Enums.ErrorCode.FORBIDDEN,
+                    "Requested scope is outside the API key's scope_filter", 403);
+        }
+    }
 
     /**
      * Enforce the governance spec's tenant runtime permissions (Permission schema:
