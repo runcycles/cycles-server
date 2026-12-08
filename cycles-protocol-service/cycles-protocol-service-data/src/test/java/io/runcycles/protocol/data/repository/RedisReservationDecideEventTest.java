@@ -694,6 +694,76 @@ class RedisReservationDecideEventTest extends BaseRedisReservationRepositoryTest
         }
 
         @Test
+        void wrappedReplayIsClassifiedFromTheFlagNotTheBody() throws Exception {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(scopeService.deriveScopes(any())).thenReturn(defaultScopes());
+
+            // The stored receipt lacks event_id: classification must still be a replay of "orig-1".
+            String stored = objectMapper.writeValueAsString(Map.of("status", "APPLIED", "charged", 10));
+            Map<String, Object> wrapped = new HashMap<>();
+            wrapped.put("idempotent_replay", true);
+            wrapped.put("original_event_id", "orig-1");
+            wrapped.put("response", stored);
+            when(luaScripts.eval(eq(jedis), eq("event"), eq("EVENT_SCRIPT"), any(String[].class)))
+                    .thenReturn(objectMapper.writeValueAsString(wrapped));
+
+            EventCreateResponse response = repository.createEvent(EventCreateRequest.builder()
+                    .idempotencyKey("event-dup")
+                    .subject(defaultSubject())
+                    .action(defaultAction())
+                    .actual(new Amount(Enums.UnitEnum.USD_MICROCENTS, 3000L))
+                    .build(), "acme");
+
+            assertThat(response.isIdempotentReplay()).isTrue();
+            assertThat(response.getEventId()).isEqualTo("orig-1");
+            assertThat(response.getCharged().getAmount()).isEqualTo(10);
+        }
+
+        @Test
+        void unrecoverableReplaySurfacesAsReplayUnavailable() throws Exception {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(scopeService.deriveScopes(any())).thenReturn(defaultScopes());
+            when(luaScripts.eval(eq(jedis), eq("event"), eq("EVENT_SCRIPT"), any(String[].class)))
+                    .thenReturn(objectMapper.writeValueAsString(Map.of("error", "INTERNAL_ERROR",
+                            "replay_unavailable", true, "message", "gone", "original_event_id", "orig-9")));
+
+            assertThatThrownBy(() -> repository.createEvent(EventCreateRequest.builder()
+                    .idempotencyKey("event-dup")
+                    .subject(defaultSubject())
+                    .action(defaultAction())
+                    .actual(new Amount(Enums.UnitEnum.USD_MICROCENTS, 3000L))
+                    .build(), "acme"))
+                    .isInstanceOf(io.runcycles.protocol.data.exception.ReplayUnavailableException.class)
+                    .hasFieldOrPropertyWithValue("httpStatus", 500)
+                    .hasFieldOrPropertyWithValue("originalId", "orig-9");
+        }
+
+        @Test
+        void wrappedReplayWithoutAnIdFallsBackToTheBody() throws Exception {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(scopeService.deriveScopes(any())).thenReturn(defaultScopes());
+
+            Map<String, Object> wrapped = new HashMap<>();
+            wrapped.put("idempotent_replay", true);
+            wrapped.put("response", objectMapper.writeValueAsString(Map.of("event_id", "body-id")));
+            when(luaScripts.eval(eq(jedis), eq("event"), eq("EVENT_SCRIPT"), any(String[].class)))
+                    .thenReturn(objectMapper.writeValueAsString(wrapped));
+
+            EventCreateResponse response = repository.createEvent(EventCreateRequest.builder()
+                    .idempotencyKey("event-dup")
+                    .subject(defaultSubject())
+                    .action(defaultAction())
+                    .actual(new Amount(Enums.UnitEnum.USD_MICROCENTS, 3000L))
+                    .build(), "acme");
+
+            assertThat(response.isIdempotentReplay()).isTrue();
+            assertThat(response.getEventId()).isEqualTo("body-id");
+        }
+
+        @Test
         void shouldThrowOnEventScriptError() throws Exception {
             when(jedisPool.getResource()).thenReturn(jedis);
             doNothing().when(jedis).close();

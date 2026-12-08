@@ -177,7 +177,9 @@ class ReservationQueryBoundaryTest {
             .filter(method -> method.getName().startsWith("listReservations"))
             .toList();
 
-        assertThat(facadeMethods).hasSize(2);
+        // legacy positional, include-aware, and the API key scope_filter variant (0.1.25.17);
+        // all three only build a ReservationListQuery and delegate.
+        assertThat(facadeMethods).hasSize(3);
         assertThat(facadeMethods).allMatch(method -> Modifier.isPublic(method.getModifiers()));
         assertThat(RedisReservationQueryRepository.class.getDeclaredMethods())
             .anyMatch(method -> method.getName().equals("list")

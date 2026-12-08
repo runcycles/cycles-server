@@ -56,6 +56,132 @@ class RedisReservationCrudTest extends BaseRedisReservationRepositoryTest {
         }
     }
 
+    // ---- findEventScopePath / findReservationScopePath ----
+
+    @Nested
+    class FindEventScopePath {
+
+        @Test
+        void returnsScopeForTheOwningTenantOnly() {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(jedis.hmget("event:evt_e1", "tenant", "scope_path"))
+                    .thenReturn(java.util.Arrays.asList("acme-corp", "tenant:acme-corp/workspace:dev"));
+
+            assertThat(repository.findEventScopePath("e1", "acme-corp")).isEqualTo("tenant:acme-corp/workspace:dev");
+            assertThat(repository.findEventScopePath("e1", "other")).isNull();
+        }
+
+        @Test
+        void returnsNullWhenMissing() {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(jedis.hmget("event:evt_gone", "tenant", "scope_path")).thenReturn(java.util.Arrays.asList(null, null));
+            when(jedis.hmget("event:evt_nil", "tenant", "scope_path")).thenReturn(null);
+
+            assertThat(repository.findEventScopePath("gone", "acme-corp")).isNull();
+            assertThat(repository.findEventScopePath("nil", "acme-corp")).isNull();
+            assertThat(repository.findEventScopePath(null, "acme-corp")).isNull();
+        }
+
+        @Test
+        void wrongRedisTypeFailsClosedWithNull() {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(jedis.hmget("event:evt_legacy", "tenant", "scope_path"))
+                    .thenThrow(new redis.clients.jedis.exceptions.JedisDataException(
+                            "WRONGTYPE Operation against a key holding the wrong kind of value"));
+
+            assertThat(repository.findEventScopePath("legacy", "acme-corp")).isNull();
+        }
+
+        @Test
+        void otherRedisDataErrorsStayServerErrors() {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(jedis.hmget("event:evt_busy", "tenant", "scope_path"))
+                    .thenThrow(new redis.clients.jedis.exceptions.JedisBusyException("BUSY Redis is busy"));
+            when(jedis.hmget("event:evt_nomsg", "tenant", "scope_path"))
+                    .thenThrow(new redis.clients.jedis.exceptions.JedisDataException((String) null));
+
+            assertThatThrownBy(() -> repository.findEventScopePath("busy", "acme-corp"))
+                    .isInstanceOf(RuntimeException.class).hasMessage("Failed to read event scope");
+            assertThatThrownBy(() -> repository.findEventScopePath("nomsg", "acme-corp"))
+                    .isInstanceOf(RuntimeException.class).hasMessage("Failed to read event scope");
+        }
+
+        @Test
+        void wrapsRedisFailures() {
+            when(jedisPool.getResource()).thenThrow(new RuntimeException("down"));
+
+            assertThatThrownBy(() -> repository.findEventScopePath("e1", "acme-corp"))
+                    .isInstanceOf(RuntimeException.class).hasMessage("Failed to read event scope");
+        }
+    }
+
+    @Nested
+    @DisplayName("findReservationScopePath")
+    class FindReservationScopePath {
+
+        @Test
+        void shouldReturnScopePathForOwner() {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(jedis.hmget("reservation:res_abc", "tenant", "scope_path"))
+                    .thenReturn(java.util.Arrays.asList("acme-corp", "tenant:acme-corp/workspace:dev"));
+
+            assertThat(repository.findReservationScopePath("abc", "acme-corp"))
+                    .isEqualTo("tenant:acme-corp/workspace:dev");
+            // Admin callers pass no expected tenant.
+            assertThat(repository.findReservationScopePath("abc", null))
+                    .isEqualTo("tenant:acme-corp/workspace:dev");
+        }
+
+        @Test
+        void shouldThrowNotFoundWhenAbsent() {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(jedis.hmget("reservation:res_none", "tenant", "scope_path"))
+                    .thenReturn(java.util.Arrays.asList(null, null));
+
+            assertThatThrownBy(() -> repository.findReservationScopePath("none", "acme-corp"))
+                    .isInstanceOf(CyclesProtocolException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", Enums.ErrorCode.NOT_FOUND);
+        }
+
+        @Test
+        void shouldThrowNotFoundWhenRedisReturnsNoList() {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(jedis.hmget("reservation:res_none", "tenant", "scope_path")).thenReturn(null);
+
+            assertThatThrownBy(() -> repository.findReservationScopePath("none", null))
+                    .isInstanceOf(CyclesProtocolException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", Enums.ErrorCode.NOT_FOUND);
+        }
+
+        @Test
+        void shouldRejectAnotherTenantsReservation() {
+            when(jedisPool.getResource()).thenReturn(jedis);
+            doNothing().when(jedis).close();
+            when(jedis.hmget("reservation:res_abc", "tenant", "scope_path"))
+                    .thenReturn(java.util.Arrays.asList("other", "tenant:other"));
+
+            assertThatThrownBy(() -> repository.findReservationScopePath("abc", "acme-corp"))
+                    .isInstanceOf(CyclesProtocolException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", Enums.ErrorCode.FORBIDDEN);
+        }
+
+        @Test
+        void shouldWrapRedisExceptionAsRuntime() {
+            when(jedisPool.getResource()).thenThrow(new RuntimeException("Connection failed"));
+
+            assertThatThrownBy(() -> repository.findReservationScopePath("any", "acme-corp"))
+                    .isInstanceOf(RuntimeException.class)
+                    .hasMessageContaining("Failed to read reservation scope");
+        }
+    }
+
     // ---- getReservationById ----
 
     @Nested

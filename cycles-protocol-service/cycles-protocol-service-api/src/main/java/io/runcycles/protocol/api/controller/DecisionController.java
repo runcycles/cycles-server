@@ -51,10 +51,12 @@ public class DecisionController extends BaseController {
         validateIdempotencyHeader(idempotencyHeader, request.getIdempotencyKey());
         // Spec: validate subject.tenant against auth, but effective tenant always comes from auth context
         authorizeTenant(request.getSubject().getTenant());
+        enforceSubjectScopeFilter(request.getSubject());
         String tenant = extractAuthTenantId();
         // CyclesEvidence: the `decide` artifact is emitted + stamped + cached inside decide()
         // (the idempotent unit); thread the trace id for the envelope's trace_id.
         DecisionResponse response = repository.decide(request, tenant, resolveTraceId(httpRequest));
+        enforceReplayScopeFilter(response.isIdempotentReplay(), null, response.getAffectedScopes());
         try {
             // Idempotent replay: the original decision already emitted its event; don't re-emit.
             if (response.getDecision() == Enums.DecisionEnum.DENY && !response.isIdempotentReplay()) {

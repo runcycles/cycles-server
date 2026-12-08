@@ -83,7 +83,8 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                         apiKey,
                         result.getTenantId(),
                         result.getKeyId(),
-                        result.getPermissions());
+                        result.getPermissions(),
+                        result.getScopeFilter());
 
         SecurityContextHolder.getContext().setAuthentication(authentication);
 

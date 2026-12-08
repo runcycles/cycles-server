@@ -38,8 +38,12 @@ if idempotency_key ~= "" and idempotency_key ~= nil then
         -- the legacy fast-response fallback if an old/corrupt event key has the wrong
         -- Redis type instead of turning an otherwise replayable request into WRONGTYPE.
         local snapshot = redis.pcall('HGET', event_key, 'event_response_json')
+        -- Replays are wrapped so the caller classifies them from this flag and the
+        -- authoritative mapped event id, never from the contents of the stored body.
+        -- The body itself is returned untouched (byte-identical replay).
         if type(snapshot) == 'string' then
-            return snapshot
+            return cjson.encode({idempotent_replay = true, original_event_id = existing_event_id,
+                response = snapshot})
         end
         local legacy_response = redis.call('GET', idem_key .. ':response')
         if legacy_response then
@@ -49,11 +53,15 @@ if idempotency_key ~= "" and idempotency_key ~= nil then
             if redis.call('TYPE', event_key).ok == 'hash' then
                 redis.call('HSETNX', event_key, 'event_response_json', legacy_response)
             end
-            return legacy_response
+            return cjson.encode({idempotent_replay = true, original_event_id = existing_event_id,
+                response = legacy_response})
         end
         -- Pre-snapshot rows cannot be reconstructed from current balances
         -- without violating the byte-identical replay requirement.
-        return cjson.encode({error = "INTERNAL_ERROR",
+        -- replay_unavailable + the mapped event id let the caller apply scope
+        -- authorization first, from the event hash when it survives.
+        return cjson.encode({error = "INTERNAL_ERROR", replay_unavailable = true,
+            original_event_id = existing_event_id,
             message = "Original event idempotency response is unavailable; do not retry automatically or reuse this idempotency_key"})
     end
 end
