@@ -168,12 +168,12 @@ Beyond expires_at_ms:                  extend blocked (410)
 | Policy | Behaviour |
 |---|---|
 | `REJECT` | Commit fails with `409 BUDGET_EXCEEDED` if actual exceeds reserved |
-| `ALLOW_IF_AVAILABLE` *(default)* | Commit always succeeds; delta charged from remaining budget if available, otherwise capped to available remaining and `is_over_limit` set on affected scopes |
+| `ALLOW_IF_AVAILABLE` *(final fallback)* | Commit always succeeds; delta charged from remaining budget if available, otherwise capped to available remaining and `is_over_limit` set on affected scopes |
 | `ALLOW_WITH_OVERDRAFT` | Delta creates debt up to `overdraft_limit`; fails with `409 OVERDRAFT_LIMIT_EXCEEDED` if `debt + delta > overdraft_limit` |
 
 The same three policies apply to `/v1/events` for direct debits.
 
-When `overage_policy` is omitted from the request, the server resolves it from the tenant's `default_commit_overage_policy` (set via the Admin API). If the tenant has no default configured, `ALLOW_IF_AVAILABLE` is used.
+When `overage_policy` is omitted from a reservation or event request, the server uses the `commit_overage_policy` of the deepest budget among the subject's scopes, in the request's unit, that sets one; then the tenant's `default_commit_overage_policy`; then `ALLOW_IF_AVAILABLE` (cycles-protocol runtime spec 0.1.25.19). Both budget and tenant values are set via the Admin API. A new live request that omits the policy resolves it from current Redis state, not from the tenant-config cache; replays, dry runs and requests that send a policy do not resolve it. The policy is fixed when the reservation is created; later budget or tenant edits do not change it. Governance policy `commit_overage_policy` values are stored but not applied.
 
 ### Debt and Overdraft
 
@@ -329,7 +329,7 @@ Reserve budget before executing an action. Returns `200 OK`.
 | `estimate.amount` | yes | — | ≥ 0 |
 | `ttl_ms` | no | tenant `default_reservation_ttl_ms` or `60000` | 1000–86400000 ms; capped to tenant `max_reservation_ttl_ms` |
 | `grace_period_ms` | no | `5000` | 0–60000 ms |
-| `overage_policy` | no | tenant `default_commit_overage_policy` or `ALLOW_IF_AVAILABLE` | see Overage Policies |
+| `overage_policy` | no | deepest budget's `commit_overage_policy`, else tenant `default_commit_overage_policy`, else `ALLOW_IF_AVAILABLE` | see Overage Policies |
 | `dry_run` | no | `false` | evaluates without persisting if true |
 
 **Response** `200 OK`
@@ -603,7 +603,7 @@ Record a direct debit without a prior reservation. Applied atomically across all
 | Overage policy | Behaviour |
 |---|---|
 | `REJECT` | Returns `409 BUDGET_EXCEEDED` if `actual > remaining` on any derived scope |
-| `ALLOW_IF_AVAILABLE` *(default)* | Event always succeeds; charges available remaining, caps to available if insufficient, sets `is_over_limit` on affected scopes |
+| `ALLOW_IF_AVAILABLE` *(final fallback)* | Event always succeeds; charges available remaining, caps to available if insufficient, sets `is_over_limit` on affected scopes |
 | `ALLOW_WITH_OVERDRAFT` | Creates debt if insufficient; `409 OVERDRAFT_LIMIT_EXCEEDED` if `debt + actual > overdraft_limit` |
 
 `client_time_ms` is advisory only; server time governs all budget and expiry decisions. Debt and over-limit state do **not** block events — only the `overage_policy` logic applies.

@@ -14,6 +14,13 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. "Internal signature changes" (e.g. Java method parameters) are
 called out but are not breaking to API clients.
 
+## [0.1.25.64] — 2026-12-08
+
+- **Budget-level `commit_overage_policy` is now honoured** (cycles-protocol runtime spec 0.1.25.19). When a reservation or event request omits `overage_policy`, the server uses the policy set on the deepest budget of the subject's scopes in the request's unit, then the tenant's `default_commit_overage_policy`, then `ALLOW_IF_AVAILABLE`. The policy is fixed when the reservation is created.
+- **Behaviour change:** requests that omit `overage_policy` against a budget whose `commit_overage_policy` is set now follow that policy instead of the tenant default. Requests that send one of the three policy names are unaffected; an explicit `null` counts as omitted and inherits too. This includes the Python and TypeScript SDKs' fallback event after a commit finds the reservation expired, which omits the policy: against a budget set to `REJECT` with insufficient funds it now returns 409 `BUDGET_EXCEEDED` instead of capping.
+- `overage_policy` on reservation and event requests now accepts only the exact names `REJECT`, `ALLOW_IF_AVAILABLE` and `ALLOW_WITH_OVERDRAFT`; a numeric value such as `2` or `"2"`, which Jackson used to map to `ALLOW_WITH_OVERDRAFT`, now returns 400 `INVALID_REQUEST`. An explicit `null` is still treated as omitted.
+- The tenant's `default_commit_overage_policy` is now read from Redis on every new live reservation and event instead of the tenant-config cache, so an edit applies to the next request. A stored policy value that is invalid fails a request only when it is the one selected, and never fails an idempotent replay.
+
 ## [0.1.25.63] — 2026-12-08
 
 - **Security: API key `scope_filter` is now enforced on runtime endpoints** (cycles-protocol runtime spec 0.1.25.17). A key with a scope filter can only reserve, decide, post events, and read or mutate reservations whose scope path matches the filter; other requests return 403 `FORBIDDEN`, including expired out-of-filter reservations and idempotent replays whose original scope is outside the filter (a permitted retry with a detectably different payload still gets 409 `IDEMPOTENCY_MISMATCH`). On the runtime, filter entries are matched exactly (case-sensitive) against the lowercase canonical scope path, so an uppercase entry matches nothing. Reservation lists and balance queries omit out-of-filter rows before paging, so cursors never refer to hidden rows. Keys without a filter are unaffected.

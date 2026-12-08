@@ -238,11 +238,6 @@ class RedisReservationBranchCoverageTest extends BaseRedisReservationRepositoryT
 
     @Test
     void tenantDefaultsAlternateUnitsAndExtensionLimitsCoverEmptyValues() throws Throwable {
-        Method policy = method("resolveOveragePolicy", Enums.CommitOveragePolicy.class, Map.class);
-        assertThat(invoke(policy, null, null, null)).isEqualTo("ALLOW_IF_AVAILABLE");
-        assertThat(invoke(policy, null, null, Map.of("default_commit_overage_policy", "")))
-            .isEqualTo("ALLOW_IF_AVAILABLE");
-
         Method units = method("probeAlternateUnits", redis.clients.jedis.Jedis.class,
             String.class, String.class);
         when(jedis.exists("budget:tenant:acme:TOKENS")).thenReturn(true);

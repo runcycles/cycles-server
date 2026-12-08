@@ -100,12 +100,23 @@ end
 -- Sits after the idempotency block above: a replay re-observes a mutation
 -- that succeeded BEFORE the flip, mirroring how the budget status guards
 -- also sit after replay handling.
+local tenant_default_policy = nil
 if tenant ~= nil and tenant ~= "" then
     local tenant_json = redis.call('GET', 'tenant:' .. tenant)
     if tenant_json then
         local ok_tenant, tenant_rec = pcall(cjson.decode, tenant_json)
         if not ok_tenant or type(tenant_rec) ~= 'table' or type(tenant_rec['status']) ~= 'string' then
             return cjson.encode({error = "INTERNAL_ERROR", message = "Malformed tenant record: tenant:" .. tenant})
+        end
+        -- Absent, JSON null and "" mean "no tenant default". Any other non-string value is kept
+        -- as an invalid marker so it fails validation if (and only if) the tenant level is selected.
+        local tenant_policy = tenant_rec['default_commit_overage_policy']
+        if tenant_policy ~= nil and tenant_policy ~= cjson.null and tenant_policy ~= '' then
+            if type(tenant_policy) == 'string' then
+                tenant_default_policy = tenant_policy
+            else
+                tenant_default_policy = '<' .. type(tenant_policy) .. '>'
+            end
         end
         if tenant_rec['status'] == 'CLOSED' then
             return cjson.encode({error = "TENANT_CLOSED", tenant = tenant})
@@ -134,6 +145,29 @@ end
 local affected_scopes = {}
 for i = 16, #ARGV do
     table.insert(affected_scopes, ARGV[i])
+end
+
+-- Commit overage policy RESOLUTION (cycles-protocol-v0 0.1.25.19). The policy argument is an
+-- explicit request policy or "INHERIT". An inherited policy comes from the deepest derived
+-- scope whose budget in this unit sets commit_overage_policy, else the tenant record's
+-- default_commit_overage_policy (read above, in this script), else ALLOW_IF_AVAILABLE. Only
+-- the selected value is validated, after the replay branch has already returned.
+if overage_policy == "INHERIT" then
+    local resolved = nil
+    for i = #affected_scopes, 1, -1 do
+        local budget_policy = redis.call('HGET', "budget:" .. affected_scopes[i] .. ":" .. estimate_unit,
+            'commit_overage_policy')
+        if budget_policy and budget_policy ~= "" then
+            resolved = budget_policy
+            break
+        end
+    end
+    overage_policy = resolved or tenant_default_policy or "ALLOW_IF_AVAILABLE"
+end
+if overage_policy ~= "REJECT"
+   and overage_policy ~= "ALLOW_IF_AVAILABLE"
+   and overage_policy ~= "ALLOW_WITH_OVERDRAFT" then
+    return cjson.encode({error = "INVALID_REQUEST", message = "Invalid overage_policy: " .. tostring(overage_policy)})
 end
 
 local t = redis.call('TIME')
