@@ -24,7 +24,7 @@ services:
 
   cycles-server:
     logging: *default-logging
-    image: ghcr.io/runcycles/cycles-server:0.1.25.62
+    image: ghcr.io/runcycles/cycles-server:0.1.25.64
     restart: unless-stopped
     ports:
       - "7878:7878"
@@ -60,7 +60,7 @@ services:
 
   cycles-admin:
     logging: *default-logging
-    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.58
+    image: ghcr.io/runcycles/cycles-server-admin:0.1.25.59
     restart: unless-stopped
     ports:
       - "7979:7979"
@@ -91,7 +91,7 @@ services:
 
   cycles-events:
     logging: *default-logging
-    image: ghcr.io/runcycles/cycles-server-events:0.1.25.33
+    image: ghcr.io/runcycles/cycles-server-events:0.1.25.34
     restart: unless-stopped
     # Management port 9980 (health + Prometheus) is deliberately NOT published
     # to the host: the events worker's actuator is unauthenticated by design

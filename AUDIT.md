@@ -1,5 +1,9 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-09 — Compose pins move to the published 0.1.25.64 stack (no version bump)
+
+Runtime 0.1.25.64, admin 0.1.25.59 and events 0.1.25.34 are published. `docker-compose.prod.yml` and `docker-compose.full-stack.prod.yml` now pin them, and OPERATIONS.md and the Unreleased CHANGELOG entry follow. The runtime pin brings API key `scope_filter` enforcement (0.1.25.63) and budget-level `commit_overage_policy` resolution (0.1.25.64) to Compose deployments; the operations guide points to their upgrade notes. Deployment files and docs only.
+
 ## 2026-12-08 — Full-stack Compose files start again; current image pins (no version bump)
 
 **Problem.** `docker-compose.full-stack.yml` defaulted `WEBHOOK_SECRET_ENCRYPTION_KEY` to blank. Admin and events refuse a blank key unless `WEBHOOK_SECRET_ALLOW_PLAINTEXT=true` (`CryptoService` in both: "WEBHOOK_SECRET_ENCRYPTION_KEY must be configured"), so both exited at startup and the documented from-source stack never came up. `docker-compose.full-stack.prod.yml` pinned admin 0.1.25.47 and events 0.1.25.20, well behind current releases, and set `WEBHOOK_SECRET_ENCRYPTION_REQUIRED=true` on admin. No service reads that variable: the 2026-06-26 entry below introduced it, but strictness actually comes from `webhook.secret.allow-plaintext` defaulting to false. Found by the docs-vs-implementation review (C6).

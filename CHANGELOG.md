@@ -19,10 +19,10 @@ called out but are not breaking to API clients.
 Deployment files only; no image change.
 
 - `docker-compose.full-stack.yml` (development) now starts: admin and events exited at startup because `WEBHOOK_SECRET_ENCRYPTION_KEY` defaulted to blank. They now set `WEBHOOK_SECRET_ALLOW_PLAINTEXT=true` (overridable), so webhook secrets are stored unencrypted unless you set the key. The unused `DASHBOARD_CORS_ORIGIN` is no longer set on the runtime service.
-- `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.62`, `cycles-server-admin:0.1.25.58` and `cycles-server-events:0.1.25.33` (were 0.1.25.60, 0.1.25.47 and 0.1.25.20). Admin and events set `WEBHOOK_SECRET_ALLOW_PLAINTEXT=false`; the `WEBHOOK_SECRET_ENCRYPTION_REQUIRED` variable it replaces is read by no service.
+- `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.64`, `cycles-server-admin:0.1.25.59` and `cycles-server-events:0.1.25.34` (were 0.1.25.60, 0.1.25.47 and 0.1.25.20). Admin and events set `WEBHOOK_SECRET_ALLOW_PLAINTEXT=false`; the `WEBHOOK_SECRET_ENCRYPTION_REQUIRED` variable it replaces is read by no service.
 - `docker-compose.full-stack.prod.yml` admin now enables the auth-failure rate limiter and samples unauthenticated audit entries at 100, as the cycles-server-admin production file does. Both full-stack files forward the optional `EVIDENCE_*` settings, which they previously dropped.
-- `docker-compose.prod.yml` pins `cycles-server:0.1.25.62`.
-- **Upgrade note:** moving an existing full-stack deployment from admin `0.1.25.47` and events `0.1.25.20` needs an ordered cutover; see [OPERATIONS.md](OPERATIONS.md#upgrading-the-full-stack-compose-deployment). Runtime `0.1.25.62` does not yet enforce API key `scope_filter` (`0.1.25.63`).
+- `docker-compose.prod.yml` pins `cycles-server:0.1.25.64`.
+- **Upgrade note:** moving an existing full-stack deployment from admin `0.1.25.47` and events `0.1.25.20` needs an ordered cutover; see [OPERATIONS.md](OPERATIONS.md#upgrading-the-full-stack-compose-deployment). Runtime `0.1.25.64` enforces API key `scope_filter` and honours budget-level `commit_overage_policy`; read the 0.1.25.63 and 0.1.25.64 upgrade notes below first.
 
 ## [0.1.25.64] — 2026-12-08
 
