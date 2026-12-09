@@ -493,8 +493,8 @@ internal worker port `7980` on ingress.
 
 ### Upgrading the full-stack Compose deployment
 
-The production full-stack file pins `cycles-server:0.1.25.62`,
-`cycles-server-admin:0.1.25.58` and `cycles-server-events:0.1.25.33`. Earlier
+The production full-stack file pins `cycles-server:0.1.25.64`,
+`cycles-server-admin:0.1.25.59` and `cycles-server-events:0.1.25.34`. Earlier
 versions of the file pinned admin `0.1.25.47` and events `0.1.25.20`. Every
 service depends only on Redis, so a plain `docker compose up -d` can start the
 new admin, and its startup sweep that encrypts webhook headers, before the
@@ -517,9 +517,9 @@ maintenance window:
 The full procedure with commands is in the cycles-dashboard
 [OPERATIONS.md](https://github.com/runcycles/cycles-dashboard/blob/main/OPERATIONS.md#from-a-bundle-with-admin-before-012556);
 see also the admin
-[upgrade guide](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.58/OPERATIONS.md#upgrading-to-admin-012556)
+[upgrade guide](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.59/OPERATIONS.md#upgrading-to-admin-012556)
 and the events
-[dispatch-worker guide](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.33/OPERATIONS.md#upgrading-dispatch-workers).
+[dispatch-worker guide](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.34/OPERATIONS.md#upgrading-dispatch-workers).
 Its commands use the dashboard's `docker-compose.prod.yml`; from this repository
 run them with `-f docker-compose.full-stack.prod.yml`, because this repository's
 `docker-compose.prod.yml` defines only Redis and the runtime.
@@ -527,11 +527,10 @@ Rolling back after the cutover needs a compatible admin writer or the
 pre-upgrade snapshot, and events below `0.1.25.28` needs the events rollback
 procedure.
 
-The pinned runtime `0.1.25.62` predates API key `scope_filter` enforcement
-(`0.1.25.63`) and budget-level `commit_overage_policy` resolution
-(`0.1.25.64`). Deployments that rely on scoped keys for isolation should move
-to the first published image that includes them; the release that publishes it
-updates these pins.
+The pinned runtime `0.1.25.64` enforces API key `scope_filter` (`0.1.25.63`)
+and resolves budget-level `commit_overage_policy` (`0.1.25.64`). Before moving
+from an earlier runtime, review key filters and budget policies as the
+[0.1.25.63 and 0.1.25.64 upgrade notes](CHANGELOG.md) describe.
 
 ## Reservation list sorting (v0.1.25.12+)
 
