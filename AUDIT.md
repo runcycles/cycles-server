@@ -1,5 +1,11 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-27 — Spring Boot 4.0.11 security update (no version bump)
+
+**Problem.** Boot 4.0.8 brings in `spring-boot-security` 4.0.8, covered by GHSA-qrf8-rpgm-gx6r (critical, CVE-2026-59414): `EndpointRequest` and `PathRequest` matchers can miss paths with a trailing slash. The `tomcat.version` override held Tomcat at 11.0.27, covered by GHSA-hjgg-fgrg-v37h (critical, CVE-2026-118028, `RewriteValve`). Dependabot reported neither; both come in through Boot. This service uses none of `EndpointRequest`, `PathRequest` and `RewriteValve`, so no exposure was found.
+
+**Change.** The parent moves to Boot 4.0.11, which manages Spring Framework 7.0.12, Spring Security 7.0.10, Tomcat 11.0.30 and the Jackson 2.21.9 / 3.1.9 BOMs. The `tomcat.version`, `jackson-2-bom.version` and `jackson-bom.version` overrides are removed because they would now hold those libraries below Boot's versions. No application code or YAML contract changes.
+
 ## 2026-12-09 — Compose pins move to the published 0.1.25.64 stack (no version bump)
 
 Runtime 0.1.25.64, admin 0.1.25.59 and events 0.1.25.34 are published. `docker-compose.prod.yml` and `docker-compose.full-stack.prod.yml` now pin them, and OPERATIONS.md and the Unreleased CHANGELOG entry follow. The runtime pin brings API key `scope_filter` enforcement (0.1.25.63) and budget-level `commit_overage_policy` resolution (0.1.25.64) to Compose deployments; the operations guide points to their upgrade notes. Deployment files and docs only.
@@ -215,7 +221,7 @@ The existing unit, integration, 95% coverage, and container scan gates remain
 enabled; the consolidated PR must pass them before merging.
 
 **Spec:** `cycles-protocol-v0.yaml` (OpenAPI 3.1.0, v0.1.25) + `complete-budget-governance-v0.1.25.yaml` (events/webhooks)
-**Server:** Spring Boot 4.0.8 / Java 21 / Jedis 8.0.2 / Redis (Lua scripts) · Spring 7.0.9, Tomcat 11.0.27, Jackson 2.21.7 / 3.1.7
+**Server:** Spring Boot 4.0.11 / Java 21 / Jedis 8.1.0 / Redis (Lua scripts) · Spring 7.0.12, Tomcat 11.0.30, Jackson 2.21.9 / 3.1.9
 
 ---
 
