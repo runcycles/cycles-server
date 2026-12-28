@@ -68,7 +68,9 @@ def load_history(path: str) -> List[dict]:
                 line = line.strip()
                 if not line:
                     continue
-                entries.append(json.loads(line))
+                entry = json.loads(line)
+                if isinstance(entry, dict):
+                    entries.append(entry)
     except FileNotFoundError:
         return []
     return entries
