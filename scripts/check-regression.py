@@ -19,7 +19,8 @@ Usage:
         --threshold 0.30
 
 Emits a markdown summary to stdout (captured into workflow annotations).
-Exits 0 on no-regression, 1 on regression.
+Exits 0 on no-regression, 1 on regression. Release mode exits 2 if a gating
+metric is missing.
 """
 
 from __future__ import annotations
@@ -185,6 +186,17 @@ def format_summary(
 
 def run_release(args) -> int:
     results = compare(load_json(args.current), load_json(args.baseline), args.threshold)
+    # A gate that cannot compare a metric must not pass. Only the baseline may
+    # lack one, and only if the caller says the metric is new.
+    new_metrics = args.new_metrics.split()
+    missing = [
+        r["metric"] for r in results
+        if r["gating"] and r["note"] == "missing"
+        and not (r["current"] is not None and r["metric"] in new_metrics)
+    ]
+    if missing:
+        print(f"ERROR: cannot compare {', '.join(missing)}", file=sys.stderr)
+        return 2
     any_regressed = any(r["regressed"] for r in results)
     print(format_summary("release-gate", results, args.threshold, any_regressed))
     return 1 if any_regressed else 0
@@ -223,6 +235,8 @@ def main() -> int:
     rel.add_argument("--current", required=True)
     rel.add_argument("--baseline", required=True)
     rel.add_argument("--threshold", type=float, default=0.25)
+    rel.add_argument("--new-metrics", default="",
+                     help="Space-separated metrics the baseline may lack")
     rel.set_defaults(func=run_release)
 
     trd = sub.add_parser("trend", help="Nightly trend comparison")

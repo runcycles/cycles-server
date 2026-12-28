@@ -47,7 +47,7 @@ tags = []
 for line in sys.stdin:
     try:
         tag = json.loads(line).get("tag")
-    except ValueError:
+    except (ValueError, AttributeError):
         continue
     if tag and tag != sys.argv[1]:
         tags.append(tag)
@@ -93,24 +93,13 @@ trial() { # <previous|candidate> <number>
     }
   # The candidate's parser reads both, so both records have the same shape. It
   # runs in the source directory because it records that checkout's commit.
-  # Exit 3 means a metric is missing. Only the previous release may lack one,
-  # and only if new_metrics lists it.
-  local parsed=0 metric missing
+  # Exit 3 means a metric is missing. For the previous release that is left to
+  # check-regression.py, which allows only the metrics in new_metrics.
+  local parsed=0
   (cd "$source_dir" && "$python" "$root/scripts/parse-benchmarks.py" "$reports" \
     --trial-of "$2" --tag "$label") > "$out/trial$2-$1.json" || parsed=$?
   cat "$out/trial$2-$1.json"
-  if [ "$parsed" -eq 3 ] && [ "$1" = previous ]; then
-    missing=$("$python" -c '
-import json, sys
-print(" ".join(k for k, v in json.load(open(sys.argv[1])).items() if v is None))' \
-      "$out/trial$2-$1.json" | tr -d '\r')
-    for metric in $missing; do
-      case " $new_metrics " in
-        *" $metric "*) ;;
-        *) echo "ERROR: $previous_ref did not report $metric" >&2; return 3 ;;
-      esac
-    done
-  elif [ "$parsed" -ne 0 ]; then
+  if [ "$parsed" -ne 0 ] && ! { [ "$parsed" -eq 3 ] && [ "$1" = previous ]; }; then
     return "$parsed"
   fi
 }
@@ -133,6 +122,7 @@ status=0
 "$python" scripts/check-regression.py release \
   --current "$out/current.json" \
   --baseline "$out/previous.json" \
+  --new-metrics "$new_metrics" \
   --threshold "$threshold" >> "$out/gate-summary.md" || status=$?
 cat "$out/gate-summary.md"
 exit "$status"

@@ -123,20 +123,25 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          cp /tmp/gate/current.json bench-data/benchmarks/baseline.json
-          cat /tmp/gate/current.json >> bench-data/benchmarks/history.jsonl
-          echo "" >> bench-data/benchmarks/history.jsonl
-
           cd bench-data
-          git add benchmarks/baseline.json benchmarks/history.jsonl
-          if git diff --cached --quiet; then
-            echo "no baseline/history changes to commit"
-            exit 0
-          fi
-          git commit -m "chore(bench): update baseline for ${RELEASE_TAG}
+          # The nightly job may have pushed during the trials, so start from
+          # the current branch and retry if it moves again.
+          for attempt in 1 2 3; do
+            git fetch origin benchmark-data
+            git reset --hard FETCH_HEAD
+            cp /tmp/gate/current.json benchmarks/baseline.json
+            cat /tmp/gate/current.json >> benchmarks/history.jsonl
+            echo "" >> benchmarks/history.jsonl
+            git add benchmarks/baseline.json benchmarks/history.jsonl
+            git commit -m "chore(bench): update baseline for ${RELEASE_TAG}
 
           [skip ci]"
-          git push origin benchmark-data
+            if git push origin HEAD:benchmark-data; then
+              exit 0
+            fi
+            echo "benchmark-data moved during attempt $attempt"
+          done
+          exit 1
 
   build-and-push:
     needs: benchmark-gate
