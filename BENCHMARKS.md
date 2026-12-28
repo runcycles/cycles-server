@@ -11,6 +11,10 @@ sharded across independent agent-level leaf budgets. It records reserve p99,
 throughput, and error rate, and fails on any mismatch between successful
 reservations and the resulting Redis `reserved` totals.
 
+Since 2026-12-28 the release gate benchmarks each release against the last one that
+passed, on the same runner (see [`benchmarks/README.md`](benchmarks/README.md)). Older
+entries below that mention a rolling median describe the previous gate.
+
 ### API-key cache expiry under load — v0.1.25.62 (2026-11-28)
 
 We compared the released 0.1.25.61 image with the packaged 0.1.25.62 JAR mounted in the same image.
