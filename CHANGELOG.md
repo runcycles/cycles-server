@@ -14,6 +14,13 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. "Internal signature changes" (e.g. Java method parameters) are
 called out but are not breaking to API clients.
 
+## [Unreleased]
+
+Deployment files only; no image change.
+
+- `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.65`, `cycles-server-admin:0.1.25.61` and `cycles-server-events:0.1.25.35` (were 0.1.25.64, 0.1.25.59 and 0.1.25.34), and `docker-compose.prod.yml` pins `cycles-server:0.1.25.65`.
+- **Upgrade note:** the admin move changes API key `scope_filter` matching on admin endpoints. Entries with uppercase letters match no budget scope (0.1.25.60), and a bare `*` entry matches nothing (0.1.25.61). `scope_prefix` now matches whole path segments (0.1.25.60). See the [admin notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.61/CHANGELOG.md) before upgrading.
+
 ## [0.1.25.65] — 2026-12-28
 
 - **Security:** Spring Boot 4.0.8 → 4.0.11, with Tomcat 11.0.27 → 11.0.30. This picks up fixes for CVE-2026-59414 (Spring Boot request matchers) and CVE-2026-118028 (Tomcat `RewriteValve`). The server does not use the affected features. No API or configuration change. (#317)
