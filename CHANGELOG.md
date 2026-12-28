@@ -14,9 +14,9 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. "Internal signature changes" (e.g. Java method parameters) are
 called out but are not breaking to API clients.
 
-## [Unreleased]
+## [0.1.25.65] — 2026-12-28
 
-- **Security:** Spring Boot 4.0.8 → 4.0.11, with Tomcat 11.0.27 → 11.0.30. This picks up fixes for CVE-2026-59414 (Spring Boot request matchers) and CVE-2026-118028 (Tomcat `RewriteValve`). The server does not use the affected features. No API or configuration change.
+- **Security:** Spring Boot 4.0.8 → 4.0.11, with Tomcat 11.0.27 → 11.0.30. This picks up fixes for CVE-2026-59414 (Spring Boot request matchers) and CVE-2026-118028 (Tomcat `RewriteValve`). The server does not use the affected features. No API or configuration change. (#317)
 
 Deployment files:
 

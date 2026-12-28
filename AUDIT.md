@@ -1,5 +1,9 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-28 — Release preparation for 0.1.25.65
+
+The Maven revision moves to 0.1.25.65 and the Unreleased CHANGELOG section becomes that release. It carries #317 (Spring Boot 4.0.11, below) and the Compose and operations changes already on `main` (#313 and the 2026-12-08 full-stack entry below). No Java, Lua or YAML contract change since 0.1.25.64. The production Compose files keep pinning published images, so they move to 0.1.25.65 after it is published.
+
 ## 2026-12-27 — Spring Boot 4.0.11 security update (no version bump)
 
 **Problem.** Boot 4.0.8 brings in `spring-boot-security` 4.0.8, covered by GHSA-qrf8-rpgm-gx6r (critical, CVE-2026-59414): `EndpointRequest` and `PathRequest` matchers can miss paths with a trailing slash. The `tomcat.version` override held Tomcat at 11.0.27, covered by GHSA-hjgg-fgrg-v37h (critical, CVE-2026-118028, `RewriteValve`). Dependabot reported neither; both come in through Boot. This service uses none of `EndpointRequest`, `PathRequest` and `RewriteValve`, so no exposure was found.
