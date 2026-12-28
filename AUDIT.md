@@ -6,6 +6,14 @@ Runtime 0.1.25.65, admin 0.1.25.61 and events 0.1.25.35 are published. `docker-c
 
 **Verification.** `docker-compose.full-stack.prod.yml` ran as a throwaway project with remapped host ports. All four services became healthy with no ERROR log lines, and all three images reported Tomcat 11.0.30. A key with `scope_filter: ["*"]` got 403 creating policy `tenant:acme/*`, and a key with `["tenant:acme"]` got 201.
 
+## 2026-12-28 — springdoc held at 3.2.0 (no version bump)
+
+**Problem.** Dependabot proposed springdoc 3.3.1 (#319), and the application context failed to start with `NoClassDefFoundError: io/swagger/v3/core/util/MapperCustomizer`. springdoc 3.2.1 and later need `io.swagger.core.v3:swagger-core:3.0.0`. `openapi-diff-core` 2.1.8 brings in `swagger-core` 2.2.34 under the same coordinates, and Maven selects it for compile scope too, so the packaged server would also get the wrong version. springdoc 3.2.0 uses the separate `swagger-core-jakarta` artifact and does not collide.
+
+**Tried.** Managing `swagger-core`, `swagger-models` and `swagger-annotations` to 3.0.0 breaks the contract tests: 210 of 383 tests error, because `swagger-parser` calls `Yaml.mapper()`, which now returns a Jackson 3 type.
+
+**Change.** Dependabot ignores springdoc 3.2.1 and later until the contract-test libraries support swagger-core 3. The old entries that deferred Spring Boot 4 and springdoc 3 are removed because that migration is done.
+
 ## 2026-12-28 — Release preparation for 0.1.25.65
 
 The Maven revision moves to 0.1.25.65 and the Unreleased CHANGELOG section becomes that release. It carries #317 (Spring Boot 4.0.11, below) and #313 (Compose pins for the 0.1.25.64 stack, below). The 2026-12-08 full-stack Compose changes were already in the `v0.1.25.64` tag, but their CHANGELOG entries were still under Unreleased, so this release lists them and says so. No Java, Lua or YAML contract change since 0.1.25.64. The production Compose files keep pinning published images, so they move to 0.1.25.65 after it is published.
