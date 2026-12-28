@@ -1,0 +1,56 @@
+name: Benchmark comparison
+
+# Runs the release gate's comparison without releasing anything. Dispatch it to
+# check a branch before a release. It also runs on pull requests that change
+# the comparison itself.
+on:
+  workflow_dispatch:
+    inputs:
+      previous_ref:
+        description: Release tag to compare with (default is the newest one before the branch head)
+        required: false
+        default: ''
+  pull_request:
+    paths:
+      - scripts/benchmark-against-previous.sh
+      - scripts/check-regression.py
+      - scripts/median-benchmarks.py
+      - scripts/parse-benchmarks.py
+      - .github/workflows/benchmark-compare.yml
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare with the previous release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Benchmark against the previous release
+        env:
+          PREVIOUS_REF: ${{ inputs.previous_ref }}
+        run: scripts/benchmark-against-previous.sh /tmp/gate
+
+      - name: Attach summary to job
+        if: always()
+        run: |
+          if [ -f /tmp/gate/gate-summary.md ]; then
+            cat /tmp/gate/gate-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi

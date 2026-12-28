@@ -1,5 +1,13 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-28 — Release benchmark gate compares both versions on one runner (no version bump)
+
+**Problem.** The gate compared a release with the rolling median of earlier runs. GitHub-hosted runners differ in speed by more than the 25% threshold: on identical code, commit p50 has been about 2.2-2.3 ms on some and 2.8-3.4 ms on others. The first v0.1.25.65 run failed (commit p50 +43.5%, event p50 +26.9%, sorted lists +31.2% and +28.6%) although six alternating local trials showed no slowdown, and it passed unchanged on a re-run.
+
+**Change.** `scripts/benchmark-against-previous.sh` builds the release and the previous release tag, runs three trials of each in alternating order on one machine, and passes the medians to `check-regression.py release`. The threshold, metrics and `[benchmark-skip]` bypass are unchanged. The comparison with stored history stays in the job summary as information. The new "Benchmark comparison" workflow runs the same script on demand and on pull requests that change it.
+
+**Trade-off.** Drift below 25% per release no longer accumulates against a stored baseline in the gate; the nightly trend check covers it. The gate runs six trials instead of three.
+
 ## 2026-12-28 — Compose pins move to the published 0.1.25.65 stack (no version bump)
 
 Runtime 0.1.25.65, admin 0.1.25.61 and events 0.1.25.35 are published. `docker-compose.prod.yml` and `docker-compose.full-stack.prod.yml` now pin them, and OPERATIONS.md and the Unreleased CHANGELOG entry follow. All three images carry Spring Boot 4.0.11. The admin pin moves from 0.1.25.59, so it also brings the 0.1.25.60 and 0.1.25.61 `scope_filter` and `scope_prefix` changes; the operations guide points to their notes. Deployment files and docs only.

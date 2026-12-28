@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+#
+# Benchmark this checkout against the previous release on the same machine,
+# then fail if a gating metric is more than THRESHOLD worse.
+#
+# GitHub-hosted runners differ in speed by more than the gate's threshold, so
+# a stored baseline from another run can fail a release that did not get
+# slower (v0.1.25.65). Alternating both versions on one runner removes that.
+#
+# Usage:  scripts/benchmark-against-previous.sh <output-dir>
+#
+# Writes <output-dir>/current.json, previous.json, one JSON per trial, and
+# gate-summary.md. Exits 1 on a regression.
+#
+# Environment:
+#   PREVIOUS_REF     release to compare with (default: the newest v* tag
+#                    before HEAD)
+#   CANDIDATE_TAG    release tag recorded in current.json (default: none)
+#   THRESHOLD        allowed slowdown (default: 0.25)
+#   BENCH_MVN_ARGS   extra Maven arguments, split on spaces
+#   PYTHON           Python 3 command (default: python3)
+
+set -euo pipefail
+
+out_arg=${1:?usage: benchmark-against-previous.sh <output-dir>}
+mkdir -p "$out_arg"
+out=$(cd "$out_arg" && pwd)
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+python=${PYTHON:-python3}
+threshold=${THRESHOLD:-0.25}
+read -r -a extra_args <<< "${BENCH_MVN_ARGS:-}"
+
+# HEAD^ so that a release tag on HEAD does not select itself.
+previous_ref=${PREVIOUS_REF:-$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)}
+if [ "$(git rev-parse "$previous_ref^{commit}")" = "$(git rev-parse HEAD)" ]; then
+  echo "ERROR: $previous_ref is the commit under test; nothing to compare." >&2
+  exit 2
+fi
+echo "Comparing $(git rev-parse --short HEAD) with $previous_ref"
+
+previous_dir="$out/previous-source"
+git worktree add --force --detach "$previous_dir" "$previous_ref"
+trap 'git -C "$root" worktree remove --force "$previous_dir" || true' EXIT
+
+# Distinct revisions, so the two builds cannot overwrite each other in the
+# local Maven repository when both poms name the same version.
+build() { # <source-dir> <revision>
+  mvn -B -q install -DskipTests "-Drevision=$2" ${extra_args[@]+"${extra_args[@]}"} \
+    --file "$1/cycles-protocol-service/pom.xml"
+}
+build "$previous_dir" 0.0.0-previous
+build "$root" 0.0.0-candidate
+
+trial() { # <previous|candidate> <number>
+  local source_dir=$root label=${CANDIDATE_TAG:-} reports
+  if [ "$1" = previous ]; then
+    source_dir=$previous_dir
+    label=$previous_ref
+  fi
+  reports="$source_dir/cycles-protocol-service/cycles-protocol-service-api/target/surefire-reports"
+  rm -rf "$reports"
+  echo "--- trial $2: $1 ---"
+  mvn -B test -Pbenchmark "-Drevision=0.0.0-$1" ${extra_args[@]+"${extra_args[@]}"} \
+    --file "$source_dir/cycles-protocol-service/pom.xml" \
+    -pl cycles-protocol-service-api > "$out/trial$2-$1.log" 2>&1 || {
+      tail -n 60 "$out/trial$2-$1.log" >&2
+      return 1
+    }
+  # The candidate's parser reads both, so both records have the same shape. It
+  # runs in the source directory because it records that checkout's commit.
+  # Exit 3 means a metric is missing. That is expected for a previous release
+  # that predates the metric, and an error for the candidate.
+  local parsed=0
+  (cd "$source_dir" && "$python" "$root/scripts/parse-benchmarks.py" "$reports" \
+    --trial-of "$2" --tag "$label") > "$out/trial$2-$1.json" || parsed=$?
+  cat "$out/trial$2-$1.json"
+  if [ "$parsed" -ne 0 ] && ! { [ "$parsed" -eq 3 ] && [ "$1" = previous ]; }; then
+    return "$parsed"
+  fi
+}
+
+# Alternate, so a runner that speeds up or slows down affects both versions.
+number=0
+for version in previous candidate candidate previous previous candidate; do
+  number=$((number + 1))
+  trial "$version" "$number"
+done
+
+"$python" scripts/median-benchmarks.py "$out"/trial*-previous.json > "$out/previous.json"
+"$python" scripts/median-benchmarks.py "$out"/trial*-candidate.json > "$out/current.json"
+
+{
+  echo "Baseline: \`$previous_ref\`, measured on this runner in alternating trials."
+  echo
+} > "$out/gate-summary.md"
+status=0
+"$python" scripts/check-regression.py release \
+  --current "$out/current.json" \
+  --baseline "$out/previous.json" \
+  --threshold "$threshold" >> "$out/gate-summary.md" || status=$?
+cat "$out/gate-summary.md"
+exit "$status"

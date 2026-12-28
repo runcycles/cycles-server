@@ -10,7 +10,7 @@ Machine-readable benchmark history and release-gate baseline. Companion to
 | File (on `benchmark-data`) | Purpose | Writers |
 |---|---|---|
 | `benchmarks/history.jsonl` | Append-only JSONL, one entry per nightly + release run | `.github/workflows/nightly-benchmark.yml` |
-| `benchmarks/baseline.json` | Reference numbers for the release gate | `.github/workflows/release.yml` (on successful release) |
+| `benchmarks/baseline.json` | Numbers of the last release that passed the gate (reference only) | `.github/workflows/release.yml` (on successful release) |
 
 ### Why a separate branch
 
@@ -102,20 +102,47 @@ fan-out test method to reproduce an individual fresh-process cell.
 
 ## Baseline format (`baseline.json`)
 
-Same fields as a `history.jsonl` entry. Rewritten atomically by the
-release workflow when a release passes the gate. Empty/missing on
-first release — the gate bootstraps by accepting the first release's
-numbers as the initial baseline.
+Same fields as a `history.jsonl` entry. Rewritten by the release workflow
+when a release passes the gate. The gate does not read it: each release
+measures its own baseline.
 
 ## Thresholds
 
 - **Nightly trend flag** (no gating, just visibility): any headline metric
   moves `> 30%` from the rolling-7-run median → workflow annotates the
   commit and posts a summary comment.
-- **Release gate** (blocks Docker publish): any headline metric moves
-  `> 25%` from `baseline.json` → release workflow fails before Docker
-  push. Override by including `[benchmark-skip]` in the annotated tag
-  message for test-only releases (precedent: v0.1.25.9, v0.1.25.11).
+- **Release gate** (blocks Docker publish): any gating metric is `> 25%`
+  worse than the previous release, measured in the same job → release
+  workflow fails before Docker push. p99 metrics are reported but do not
+  gate. Override by including `[benchmark-skip]` in the GitHub release
+  notes for test-only releases (precedent: v0.1.25.9, v0.1.25.11).
+
+### How the release gate measures
+
+`scripts/benchmark-against-previous.sh` builds the release and the newest
+`v*` tag before it, runs three trials of each in alternating order on one
+runner, and compares the medians. The comparison with stored history still
+appears in the job summary, but it does not gate.
+
+Stored numbers cannot gate a release, because runners differ in speed by
+more than the threshold. On identical code, commit p50 has been about
+2.2-2.3 ms on some runners and 2.8-3.4 ms on others. v0.1.25.65 failed the
+old gate that way (commit p50 +43.5%) and passed unchanged on a re-run.
+
+Two limits to know about:
+
+- Slow drift. A release that is 10% slower passes, and so does the next one.
+  Watch the nightly trend for this.
+- Each version runs its own copy of the benchmark tests. If a release changes
+  a benchmark's workload, its numbers are not comparable with the previous
+  release.
+
+To check a branch before releasing it, dispatch the "Benchmark comparison"
+workflow on that branch. Locally, with Docker running:
+
+```bash
+scripts/benchmark-against-previous.sh /tmp/gate
+```
 
 ## Noise handling
 
@@ -124,9 +151,11 @@ Mitigations (stacked):
 
 1. **3-trial median** per run. A single pathological trial doesn't
    swing the reported number.
-2. **Rolling 7-run baseline** for nightly trend. Real regressions show
+2. **Same-runner comparison** for the release gate. Both versions run on
+   one machine in alternating order, so its speed affects both.
+3. **Rolling 7-run baseline** for nightly trend. Real regressions show
    up as a sustained step; one-night blips don't trigger.
-3. **Generous thresholds** (25% / 30%). Tight enough to catch 2×
+4. **Generous thresholds** (25% / 30%). Tight enough to catch 2×
    regressions; loose enough to ignore runner noise.
 
 If false positives appear > 1× per month, threshold tuning is
