@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       previous_ref:
-        description: Release tag to compare with (default is the newest one before the branch head)
+        description: Release tag to compare with (default is the last release that passed the gate)
         required: false
         default: ''
   pull_request:

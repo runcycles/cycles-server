@@ -109,20 +109,21 @@ measures its own baseline.
 ## Thresholds
 
 - **Nightly trend flag** (no gating, just visibility): any headline metric
-  moves `> 30%` from the rolling-7-run median → workflow annotates the
-  commit and posts a summary comment.
+  moves `> 30%` from the rolling-7-run median → the workflow marks it in
+  the job summary.
 - **Release gate** (blocks Docker publish): any gating metric is `> 25%`
-  worse than the previous release, measured in the same job → release
-  workflow fails before Docker push. p99 metrics are reported but do not
+  worse than the last release that passed the gate, measured in the same
+  job → release workflow fails before Docker push. p99 metrics are reported but do not
   gate. Override by including `[benchmark-skip]` in the GitHub release
   notes for test-only releases (precedent: v0.1.25.9, v0.1.25.11).
 
 ### How the release gate measures
 
-`scripts/benchmark-against-previous.sh` builds the release and the newest
-`v*` tag before it, runs three trials of each in alternating order on one
-runner, and compares the medians. The comparison with stored history still
-appears in the job summary, but it does not gate.
+`scripts/benchmark-against-previous.sh` builds the release and the last one
+that passed the gate, runs three trials of each in alternating order on one
+runner, and compares the medians. The earlier release comes from the tagged
+entries in `history.jsonl`. A comparison with stored history follows in the
+job summary, but it does not gate.
 
 Stored numbers cannot gate a release, because runners differ in speed by
 more than the threshold. On identical code, commit p50 has been about
@@ -132,15 +133,18 @@ old gate that way (commit p50 +43.5%) and passed unchanged on a re-run.
 Two limits to know about:
 
 - Slow drift. A release that is 10% slower passes, and so does the next one.
-  Watch the nightly trend for this.
+  The nightly trend uses the last seven runs, so it can miss this too. To
+  check, dispatch the comparison below with an older `previous_ref`.
 - Each version runs its own copy of the benchmark tests. If a release changes
   a benchmark's workload, its numbers are not comparable with the previous
-  release.
+  release. If it adds a metric, list the metric in `new_metrics` in the
+  script for that release.
 
 To check a branch before releasing it, dispatch the "Benchmark comparison"
 workflow on that branch. Locally, with Docker running:
 
 ```bash
+git fetch origin benchmark-data
 scripts/benchmark-against-previous.sh /tmp/gate
 ```
 

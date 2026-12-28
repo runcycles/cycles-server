@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Benchmark this checkout against the previous release on the same machine,
+# Benchmark this checkout against an earlier release on the same machine,
 # then fail if a gating metric is more than THRESHOLD worse.
 #
 # GitHub-hosted runners differ in speed by more than the gate's threshold, so
@@ -13,8 +13,8 @@
 # gate-summary.md. Exits 1 on a regression.
 #
 # Environment:
-#   PREVIOUS_REF     release to compare with (default: the newest v* tag
-#                    before HEAD)
+#   PREVIOUS_REF     release to compare with (default: the last release that
+#                    passed the gate, from origin/benchmark-data)
 #   CANDIDATE_TAG    release tag recorded in current.json (default: none)
 #   THRESHOLD        allowed slowdown (default: 0.25)
 #   BENCH_MVN_ARGS   extra Maven arguments, split on spaces
@@ -32,8 +32,31 @@ python=${PYTHON:-python3}
 threshold=${THRESHOLD:-0.25}
 read -r -a extra_args <<< "${BENCH_MVN_ARGS:-}"
 
-# HEAD^ so that a release tag on HEAD does not select itself.
-previous_ref=${PREVIOUS_REF:-$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)}
+# Metrics that the previous release cannot report yet. List a metric here in
+# the release that adds it, and remove it in the next one.
+new_metrics=""
+
+# Only releases that passed the gate are in the history. The newest git tag
+# could be a release that failed it, which would hide the same slowdown.
+previous_ref=${PREVIOUS_REF:-}
+if [ -z "$previous_ref" ]; then
+  previous_ref=$(git show origin/benchmark-data:benchmarks/history.jsonl \
+    | "$python" -c '
+import json, sys
+tags = []
+for line in sys.stdin:
+    try:
+        tag = json.loads(line).get("tag")
+    except ValueError:
+        continue
+    if tag and tag != sys.argv[1]:
+        tags.append(tag)
+print(tags[-1] if tags else "")' "${CANDIDATE_TAG:-}" | tr -d '\r')
+fi
+if [ -z "$previous_ref" ]; then
+  echo "ERROR: no earlier release in the benchmark history; set PREVIOUS_REF." >&2
+  exit 2
+fi
 if [ "$(git rev-parse "$previous_ref^{commit}")" = "$(git rev-parse HEAD)" ]; then
   echo "ERROR: $previous_ref is the commit under test; nothing to compare." >&2
   exit 2
@@ -70,13 +93,24 @@ trial() { # <previous|candidate> <number>
     }
   # The candidate's parser reads both, so both records have the same shape. It
   # runs in the source directory because it records that checkout's commit.
-  # Exit 3 means a metric is missing. That is expected for a previous release
-  # that predates the metric, and an error for the candidate.
-  local parsed=0
+  # Exit 3 means a metric is missing. Only the previous release may lack one,
+  # and only if new_metrics lists it.
+  local parsed=0 metric missing
   (cd "$source_dir" && "$python" "$root/scripts/parse-benchmarks.py" "$reports" \
     --trial-of "$2" --tag "$label") > "$out/trial$2-$1.json" || parsed=$?
   cat "$out/trial$2-$1.json"
-  if [ "$parsed" -ne 0 ] && ! { [ "$parsed" -eq 3 ] && [ "$1" = previous ]; }; then
+  if [ "$parsed" -eq 3 ] && [ "$1" = previous ]; then
+    missing=$("$python" -c '
+import json, sys
+print(" ".join(k for k, v in json.load(open(sys.argv[1])).items() if v is None))' \
+      "$out/trial$2-$1.json" | tr -d '\r')
+    for metric in $missing; do
+      case " $new_metrics " in
+        *" $metric "*) ;;
+        *) echo "ERROR: $previous_ref did not report $metric" >&2; return 3 ;;
+      esac
+    done
+  elif [ "$parsed" -ne 0 ]; then
     return "$parsed"
   fi
 }

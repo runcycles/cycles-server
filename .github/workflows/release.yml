@@ -12,8 +12,8 @@ on:
 permissions: read-all
 
 jobs:
-  # Performance regression gate. Benchmarks this release and the previous one
-  # on this runner in alternating trials (3 each) and compares the medians. A
+  # Performance regression gate. Benchmarks this release and the last one that
+  # passed the gate on this runner in alternating trials (3 each) and compares the medians. A
   # gating metric more than 25% worse fails the release before any Docker build.
   # Runners differ in speed by more than 25%, so numbers from other runs are
   # reported for trend but do not gate.
@@ -74,12 +74,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Benchmark against the previous release
-        if: steps.decide.outputs.skipped == 'false'
-        env:
-          CANDIDATE_TAG: ${{ github.event.release.tag_name }}
-        run: scripts/benchmark-against-previous.sh /tmp/gate
-
       # History + baseline live on the `benchmark-data` branch (not main).
       # Branch protection on main rejects bot pushes; the dedicated
       # non-protected branch pattern avoids needing bypass config or PAT
@@ -90,10 +84,17 @@ jobs:
           git fetch origin benchmark-data:benchmark-data
           git worktree add bench-data benchmark-data
 
-      # Informational: catches slow drift that no single release-to-release
-      # comparison would show. Runner speed also moves these numbers.
-      - name: Trend against stored history
+      - name: Benchmark against the previous release
         if: steps.decide.outputs.skipped == 'false'
+        env:
+          CANDIDATE_TAG: ${{ github.event.release.tag_name }}
+        run: scripts/benchmark-against-previous.sh /tmp/gate
+
+      # Informational: must not block a release, so errors here are ignored.
+      # Runner speed also moves these numbers.
+      - name: Trend against stored history
+        if: steps.decide.outputs.skipped == 'false' && !cancelled()
+        continue-on-error: true
         run: |
           python3 scripts/check-regression.py trend \
             --current /tmp/gate/current.json \
@@ -116,6 +117,8 @@ jobs:
       # All writes go to the benchmark-data branch; main is untouched.
       - name: Update baseline + history on benchmark-data
         if: steps.decide.outputs.skipped == 'false'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -130,7 +133,7 @@ jobs:
             echo "no baseline/history changes to commit"
             exit 0
           fi
-          git commit -m "chore(bench): update baseline for ${{ github.event.release.tag_name }}
+          git commit -m "chore(bench): update baseline for ${RELEASE_TAG}
 
           [skip ci]"
           git push origin benchmark-data
