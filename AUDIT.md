@@ -1,5 +1,11 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-28 — Compose pins move to the published 0.1.25.65 stack (no version bump)
+
+Runtime 0.1.25.65, admin 0.1.25.61 and events 0.1.25.35 are published. `docker-compose.prod.yml` and `docker-compose.full-stack.prod.yml` now pin them, and OPERATIONS.md and the Unreleased CHANGELOG entry follow. All three images carry Spring Boot 4.0.11. The admin pin moves from 0.1.25.59, so it also brings the 0.1.25.60 and 0.1.25.61 `scope_filter` and `scope_prefix` changes; the operations guide points to their notes. Deployment files and docs only.
+
+**Verification.** `docker-compose.full-stack.prod.yml` ran as a throwaway project with remapped host ports. All four services became healthy with no ERROR log lines, and all three images reported Tomcat 11.0.30. A key with `scope_filter: ["*"]` got 403 creating policy `tenant:acme/*`, and a key with `["tenant:acme"]` got 201.
+
 ## 2026-12-28 — Release preparation for 0.1.25.65
 
 The Maven revision moves to 0.1.25.65 and the Unreleased CHANGELOG section becomes that release. It carries #317 (Spring Boot 4.0.11, below) and #313 (Compose pins for the 0.1.25.64 stack, below). The 2026-12-08 full-stack Compose changes were already in the `v0.1.25.64` tag, but their CHANGELOG entries were still under Unreleased, so this release lists them and says so. No Java, Lua or YAML contract change since 0.1.25.64. The production Compose files keep pinning published images, so they move to 0.1.25.65 after it is published.
