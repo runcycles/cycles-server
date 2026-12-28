@@ -4,12 +4,11 @@ Compare a current benchmark record against a baseline and exit non-zero
 on regression.
 
 Usage:
-    # Release gate (25% threshold against rolling history, baseline fallback):
+    # Release gate (25% threshold against the previous release, measured in
+    # the same job by scripts/benchmark-against-previous.sh):
     python scripts/check-regression.py release \\
-        --current benchmarks/current.json \\
-        --baseline benchmarks/baseline.json \\
-        --history benchmarks/history.jsonl \\
-        --window 7 \\
+        --current current.json \\
+        --baseline previous.json \\
         --threshold 0.25
 
     # Nightly trend (30% threshold against rolling-7 median of history.jsonl):
@@ -20,10 +19,8 @@ Usage:
         --threshold 0.30
 
 Emits a markdown summary to stdout (captured into workflow annotations).
-Exits 0 on no-regression, 1 on regression. In release mode, history with at
-least two prior records is preferred so a single unusually fast release does
-not become the only comparison point. Missing history falls back to
-baseline.json; a missing or empty baseline bootstraps and still exits 0.
+Exits 0 on no-regression, 1 on regression. Release mode exits 2 if a gating
+metric is missing.
 """
 
 from __future__ import annotations
@@ -71,7 +68,9 @@ def load_history(path: str) -> List[dict]:
                 line = line.strip()
                 if not line:
                     continue
-                entries.append(json.loads(line))
+                entry = json.loads(line)
+                if isinstance(entry, dict):
+                    entries.append(entry)
     except FileNotFoundError:
         return []
     return entries
@@ -123,7 +122,9 @@ def compare(
             })
             continue
         change = pct_change(c, b, lower_is_better)
-        breached = change > threshold
+        # The tolerance keeps a change of exactly the threshold from failing on
+        # floating-point error.
+        breached = change > threshold + 1e-9
         results.append({
             "metric": metric,
             "current": c,
@@ -144,17 +145,12 @@ def format_summary(
     results: List[dict],
     threshold: float,
     any_regressed: bool,
-    bootstrap: bool = False,
 ) -> str:
     lines = [
         f"## Performance {mode} check",
         "",
         f"- Threshold: **{threshold * 100:.0f}%**",
     ]
-    if bootstrap:
-        lines.append(
-            "- Bootstrap run: no prior baseline; current numbers become the new baseline."
-        )
     lines.append("")
     # ASCII-only so this renders on Windows local + Linux CI without
     # encoding-codec workarounds.
@@ -191,54 +187,18 @@ def format_summary(
 
 
 def run_release(args) -> int:
-    current = load_json(args.current)
-
-    if args.history:
-        history = load_history(args.history)
-        if len(history) >= 2:
-            baseline = rolling_median(history, args.window)
-            results = compare(current, baseline, args.threshold)
-            any_regressed = any(r["regressed"] for r in results)
-            print(format_summary(
-                f"release-gate (rolling-{args.window} median)",
-                results, args.threshold, any_regressed,
-            ))
-            return 1 if any_regressed else 0
-
-    try:
-        baseline_raw = load_json(args.baseline)
-    except FileNotFoundError:
-        baseline_raw = {}
-
-    # Bootstrap: empty baseline means this is the first-ever release under
-    # the gate. Accept and let the caller overwrite baseline.json with
-    # `current`.
-    if not baseline_raw or not any(
-        m in baseline_raw for m, *_ in HEADLINE_METRICS
-    ):
-        results = [
-            {
-                "metric": m,
-                "current": current.get(m),
-                "baseline": None,
-                "change_pct": None,
-                "regressed": False,
-                "note": "bootstrap",
-            }
-            for m, *_ in HEADLINE_METRICS
-        ]
-        print(format_summary(
-            "release-gate", results, args.threshold,
-            any_regressed=False, bootstrap=True,
-        ))
-        return 0
-
-    baseline = {
-        m: baseline_raw[m]
-        for m, *_ in HEADLINE_METRICS
-        if m in baseline_raw
-    }
-    results = compare(current, baseline, args.threshold)
+    results = compare(load_json(args.current), load_json(args.baseline), args.threshold)
+    # A gate that cannot compare a metric must not pass. Only the baseline may
+    # lack one, and only if the caller says the metric is new.
+    new_metrics = args.new_metrics.split()
+    missing = [
+        r["metric"] for r in results
+        if r["gating"] and r["note"] == "missing"
+        and not (r["current"] is not None and r["metric"] in new_metrics)
+    ]
+    if missing:
+        print(f"ERROR: cannot compare {', '.join(missing)}", file=sys.stderr)
+        return 2
     any_regressed = any(r["regressed"] for r in results)
     print(format_summary("release-gate", results, args.threshold, any_regressed))
     return 1 if any_regressed else 0
@@ -276,10 +236,9 @@ def main() -> int:
     rel = sub.add_parser("release", help="Gate for the release workflow")
     rel.add_argument("--current", required=True)
     rel.add_argument("--baseline", required=True)
-    rel.add_argument("--history", default=None,
-                     help="Optional history.jsonl for rolling-median release baseline")
-    rel.add_argument("--window", type=int, default=7)
     rel.add_argument("--threshold", type=float, default=0.25)
+    rel.add_argument("--new-metrics", default="",
+                     help="Space-separated metrics the baseline may lack")
     rel.set_defaults(func=run_release)
 
     trd = sub.add_parser("trend", help="Nightly trend comparison")
