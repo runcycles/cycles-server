@@ -494,7 +494,7 @@ internal worker port `7980` on ingress.
 ### Upgrading the full-stack Compose deployment
 
 The production full-stack file pins `cycles-server:0.1.25.65`,
-`cycles-server-admin:0.1.25.61` and `cycles-server-events:0.1.25.35`. Earlier
+`cycles-server-admin:0.1.25.62` and `cycles-server-events:0.1.25.35`. Earlier
 versions of the file pinned admin `0.1.25.47` and events `0.1.25.20`. Every
 service depends only on Redis, so a plain `docker compose up -d` can start the
 new admin, and its startup sweep that encrypts webhook headers, before the
@@ -517,7 +517,7 @@ maintenance window:
 The full procedure with commands is in the cycles-dashboard
 [OPERATIONS.md](https://github.com/runcycles/cycles-dashboard/blob/main/OPERATIONS.md#from-a-bundle-with-admin-before-012556);
 see also the admin
-[upgrade guide](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.61/OPERATIONS.md#upgrading-to-admin-012556)
+[upgrade guide](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.62/OPERATIONS.md#upgrading-to-admin-012556)
 and the events
 [dispatch-worker guide](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.35/OPERATIONS.md#upgrading-dispatch-workers).
 Its commands use the dashboard's `docker-compose.prod.yml`; from this repository
@@ -535,8 +535,10 @@ from an earlier runtime, review key filters and budget policies as the
 The pinned admin also changes how it matches `scope_filter`. Since `0.1.25.60`,
 budget and balance checks compare entries with the lowercase scope path, and
 `scope_prefix` matches whole path segments. Since `0.1.25.61`, a bare `*` entry
-matches nothing. Before moving from an earlier admin, review key filters as its
-[0.1.25.60 and 0.1.25.61 notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.61/CHANGELOG.md)
+matches nothing. Since `0.1.25.62`, a filtered key sees only the events its
+filter permits on `GET /v1/events`, and no events without a scope. Before moving
+from an earlier admin, review key filters as its
+[0.1.25.60 to 0.1.25.62 notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.62/CHANGELOG.md)
 describe.
 
 ## Reservation list sorting (v0.1.25.12+)

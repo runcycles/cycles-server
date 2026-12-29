@@ -1,5 +1,11 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-28 — Full-stack Compose pins admin 0.1.25.62 (no version bump)
+
+`docker-compose.full-stack.prod.yml`, OPERATIONS.md and the Unreleased CHANGELOG entry move from admin 0.1.25.61 to 0.1.25.62, published today. The only runtime change in it is that `GET /v1/events` applies the API key's `scope_filter` (governance spec 0.1.25.49). Deployment files and docs only.
+
+**Verification.** Both published admin images ran against a fresh Redis with the same data. A key with `scope_filter: ["workspace:eng"]` saw all four events of its tenant on 0.1.25.61 and only the `workspace:eng` event on 0.1.25.62; a key without a filter saw all four on both.
+
 ## 2026-12-28 — Release benchmark gate compares both versions on one runner (no version bump)
 
 **Problem.** The gate compared a release with the rolling median of earlier runs. GitHub-hosted runners differ in speed by more than the 25% threshold: on identical code, commit p50 has been about 2.2-2.3 ms on some and 2.8-3.4 ms on others. The first v0.1.25.65 run failed (commit p50 +43.5%, event p50 +26.9%, sorted lists +31.2% and +28.6%) although six alternating local trials showed no slowdown, and it passed unchanged on a re-run.

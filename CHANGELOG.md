@@ -18,8 +18,8 @@ called out but are not breaking to API clients.
 
 Deployment files only; no image change.
 
-- `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.65`, `cycles-server-admin:0.1.25.61` and `cycles-server-events:0.1.25.35` (were 0.1.25.64, 0.1.25.59 and 0.1.25.34), and `docker-compose.prod.yml` pins `cycles-server:0.1.25.65`.
-- **Upgrade note:** the admin move changes API key `scope_filter` matching on admin endpoints. Entries with uppercase letters match no budget scope (0.1.25.60), and a bare `*` entry matches nothing (0.1.25.61). `scope_prefix` now matches whole path segments (0.1.25.60). See the [admin notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.61/CHANGELOG.md) before upgrading.
+- `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.65`, `cycles-server-admin:0.1.25.62` and `cycles-server-events:0.1.25.35` (were 0.1.25.64, 0.1.25.59 and 0.1.25.34), and `docker-compose.prod.yml` pins `cycles-server:0.1.25.65`.
+- **Upgrade note:** the admin move changes API key `scope_filter` matching on admin endpoints. Entries with uppercase letters match no budget scope (0.1.25.60), and a bare `*` entry matches nothing (0.1.25.61). `GET /v1/events` now applies the filter, so a filtered key no longer sees events outside it or events without a scope (0.1.25.62). `scope_prefix` now matches whole path segments (0.1.25.60). See the [admin notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.62/CHANGELOG.md) before upgrading.
 
 ## [0.1.25.65] — 2026-12-28
 
