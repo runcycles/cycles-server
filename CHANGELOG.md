@@ -16,7 +16,9 @@ called out but are not breaking to API clients.
 
 ## [Unreleased]
 
-Deployment files only; no image change.
+- **Security:** Jackson 2.21.9 → 2.21.10 and 3.1.9 → 3.1.10. This fixes CVE-2026-142547: request bodies with specially built property names could use excessive CPU. The update also fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh, which concern polymorphic types; the server does not use them. No API or configuration change.
+
+Deployment files:
 
 - `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.65`, `cycles-server-admin:0.1.25.62` and `cycles-server-events:0.1.25.35` (were 0.1.25.64, 0.1.25.59 and 0.1.25.34), and `docker-compose.prod.yml` pins `cycles-server:0.1.25.65`.
 - **Upgrade note:** the admin move changes API key `scope_filter` matching on admin endpoints. Entries with uppercase letters match no budget scope (0.1.25.60), and a bare `*` entry matches nothing (0.1.25.61). `GET /v1/events` now applies the filter, so a filtered key no longer sees events outside it or events without a scope (0.1.25.62). `scope_prefix` now matches whole path segments (0.1.25.60). See the [admin notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.62/CHANGELOG.md) before upgrading.
