@@ -1,6 +1,10 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
-## 2026-12-30 — Jackson 2.21.10 / 3.1.10 security update (no version bump)
+## 2026-12-30 — Release preparation for 0.1.25.66
+
+The Maven revision moves to 0.1.25.66 and the Unreleased CHANGELOG section becomes that release. It carries #325 (Jackson 2.21.10 / 3.1.10, below) and the Compose changes already on `main` (#321 and #324). No Java, Lua or YAML contract change since 0.1.25.65. The production Compose files keep pinning published images, so they move to 0.1.25.66 after it is published.
+
+## 2026-12-30 — Jackson 2.21.10 / 3.1.10 security update (0.1.25.66)
 
 **Problem.** Spring Boot 4.0.11 manages Jackson 2.21.9 and 3.1.9. Both are affected by CVE-2026-142547 (`jackson-core`: property names built to collide use excessive CPU when JSON is parsed from bytes) and by CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh (`jackson-databind`: polymorphic types). The published CVEs are rated medium. Dependabot did not report them.
 
