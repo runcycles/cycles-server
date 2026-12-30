@@ -1,5 +1,11 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-30 — Compose pins move to the published 0.1.25.66 stack (no version bump)
+
+Runtime 0.1.25.66, admin 0.1.25.64 and events 0.1.25.36 are published, all with Jackson 2.21.10 / 3.1.10. `docker-compose.prod.yml` and `docker-compose.full-stack.prod.yml` now pin them, and OPERATIONS.md and the Unreleased CHANGELOG entry follow. The admin pin moves from 0.1.25.62, so it also brings the 0.1.25.63 `scope_filter` rule for tenant webhooks; the operations guide points to its notes. The 0.1.25.66 CHANGELOG entry now names the public probes; this waited until the fixed images were published. Deployment files and docs only.
+
+**Verification.** `docker-compose.full-stack.prod.yml` ran as a throwaway project with remapped host ports. All four services became healthy with no ERROR log lines, and a reservation and its commit succeeded. Both Jackson versions were confirmed in all three images.
+
 ## 2026-12-30 — Release preparation for 0.1.25.66
 
 The Maven revision moves to 0.1.25.66 and the Unreleased CHANGELOG section becomes that release. It carries #325 (Jackson 2.21.10 / 3.1.10, below) and the Compose changes already on `main` (#321 and #324). No Java, Lua or YAML contract change since 0.1.25.65. The production Compose files keep pinning published images, so they move to 0.1.25.66 after it is published.
@@ -8,7 +14,7 @@ The Maven revision moves to 0.1.25.66 and the Unreleased CHANGELOG section becom
 
 **Problem.** Spring Boot 4.0.11 manages Jackson 2.21.9 and 3.1.9. Both are affected by CVE-2026-142547 (`jackson-core`: property names built to collide use excessive CPU when JSON is parsed from bytes) and by CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh (`jackson-databind`: polymorphic types). The published CVEs are rated medium. Dependabot did not report them.
 
-**Exposure.** Request bodies are parsed from bytes, so CVE-2026-142547 applies. This follows from the code and the advisory; no attack was tried. No type here uses `@JsonTypeInfo` or default typing, so no exposure to the three `jackson-databind` issues was found.
+**Exposure.** Request bodies are parsed from bytes, so CVE-2026-142547 applies. The public liveness and readiness probes are affected too, so no API key is needed: Spring Boot's Actuator endpoints parse a request body even on GET. On the released 0.1.25.65 image, broken JSON sent to either probe returned 400 with a parse error. No attack was tried. No type here uses `@JsonTypeInfo` or default typing, so no exposure to the three `jackson-databind` issues was found.
 
 **Change.** `jackson-2-bom.version` is 2.21.10 and `jackson-bom.version` is 3.1.10. #317 removed such overrides because they had fallen below Boot's versions, so the comment in `pom.xml` says when to remove these: once Boot manages Jackson releases with the fixes. The newest releases of each Boot 4 line (4.0.11, 4.1.4 and 4.2.1) do not yet. No application code or YAML contract changes.
 

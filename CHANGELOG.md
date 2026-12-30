@@ -14,9 +14,16 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. "Internal signature changes" (e.g. Java method parameters) are
 called out but are not breaking to API clients.
 
+## [Unreleased]
+
+Deployment files only; this does not need a new server image.
+
+- `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.66`, `cycles-server-admin:0.1.25.64` and `cycles-server-events:0.1.25.36` (were 0.1.25.65, 0.1.25.62 and 0.1.25.35), and `docker-compose.prod.yml` pins `cycles-server:0.1.25.66`. All three images carry the Jackson security update.
+- **Upgrade note:** admin 0.1.25.63 applies an API key's `scope_filter` to tenant webhooks (`/v1/webhooks`). A filtered key gets 403 for a subscription that reaches beyond its filter, and existing subscriptions keep delivering, so review them. See the [admin notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.64/CHANGELOG.md) before upgrading.
+
 ## [0.1.25.66] — 2026-12-30
 
-- **Security:** Jackson 2.21.9 → 2.21.10 and 3.1.9 → 3.1.10. This fixes CVE-2026-142547: request bodies with specially built property names could use excessive CPU. We recommend upgrading soon. The update also fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh, which concern polymorphic types; the server does not use them. No API or configuration change. (#325)
+- **Security:** Jackson 2.21.9 → 2.21.10 and 3.1.9 → 3.1.10. This fixes CVE-2026-142547: request bodies with specially built property names could use excessive CPU. We recommend upgrading soon, because no API key is needed: the public liveness and readiness probes (`/actuator/health/liveness` and `/actuator/health/readiness`) also parse a request body. Until you upgrade, block `/actuator` at your proxy. The update also fixes CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh, which concern polymorphic types; the server does not use them. No API or configuration change. (#325)
 
 Deployment files:
 
