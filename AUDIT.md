@@ -4,11 +4,11 @@
 
 **Problem.** Spring Boot 4.0.11 manages Jackson 2.21.9 and 3.1.9. Both are affected by CVE-2026-142547 (`jackson-core`: property names built to collide use excessive CPU when JSON is parsed from bytes) and by CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh (`jackson-databind`: polymorphic types). The published CVEs are rated medium. Dependabot did not report them.
 
-**Exposure.** Request bodies are parsed from bytes, so CVE-2026-142547 applies. The authentication filters run first and the public paths take no body, so only a caller with a valid key can send such a body. This follows from the code and the advisory; no attack was tried. No type here uses `@JsonTypeInfo` or default typing, so no exposure to the three `jackson-databind` issues was found.
+**Exposure.** Request bodies are parsed from bytes, so CVE-2026-142547 applies. This follows from the code and the advisory; no attack was tried. No type here uses `@JsonTypeInfo` or default typing, so no exposure to the three `jackson-databind` issues was found.
 
 **Change.** `jackson-2-bom.version` is 2.21.10 and `jackson-bom.version` is 3.1.10. #317 removed such overrides because they had fallen below Boot's versions, so the comment in `pom.xml` says when to remove these: once Boot manages Jackson releases with the fixes. The newest releases of each Boot 4 line (4.0.11, 4.1.4 and 4.2.1) do not yet. No application code or YAML contract changes.
 
-**Verification.** The full suite passes, including integration tests with contract validation, and the coverage gates are met. The packaged service contains only Jackson 2.21.10 and 3.1.10.
+**Verification.** The full suite passes, including integration tests with contract validation, and the coverage gates are met. Every packaged `jackson-core` and `jackson-databind` is 2.21.10 or 3.1.10.
 
 ## 2026-12-28 — Full-stack Compose pins admin 0.1.25.62 (no version bump)
 
