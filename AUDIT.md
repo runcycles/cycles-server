@@ -1,5 +1,15 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-30 — Jackson 2.21.10 / 3.1.10 security update (no version bump)
+
+**Problem.** Spring Boot 4.0.11 manages Jackson 2.21.9 and 3.1.9. Both are affected by CVE-2026-142547 (`jackson-core`: property names built to collide use excessive CPU when JSON is parsed from bytes) and by CVE-2026-142546, CVE-2026-150521 and GHSA-268j-6pjg-73vh (`jackson-databind`: polymorphic types). The published CVEs are rated medium. Dependabot did not report them.
+
+**Exposure.** Request bodies are parsed from bytes, so CVE-2026-142547 applies. The authentication filters run first and the public paths take no body, so only a caller with a valid key can send such a body. This follows from the code and the advisory; no attack was tried. No type here uses `@JsonTypeInfo` or default typing, so no exposure to the three `jackson-databind` issues was found.
+
+**Change.** `jackson-2-bom.version` is 2.21.10 and `jackson-bom.version` is 3.1.10. #317 removed such overrides because they had fallen below Boot's versions, so the comment in `pom.xml` says when to remove these: once Boot manages Jackson releases with the fixes. The newest releases of each Boot 4 line (4.0.11, 4.1.4 and 4.2.1) do not yet. No application code or YAML contract changes.
+
+**Verification.** The full suite passes, including integration tests with contract validation, and the coverage gates are met. The packaged service contains only Jackson 2.21.10 and 3.1.10.
+
 ## 2026-12-28 — Full-stack Compose pins admin 0.1.25.62 (no version bump)
 
 `docker-compose.full-stack.prod.yml`, OPERATIONS.md and the Unreleased CHANGELOG entry move from admin 0.1.25.61 to 0.1.25.62, published today. The only runtime change in it is that `GET /v1/events` applies the API key's `scope_filter` (governance spec 0.1.25.49). Deployment files and docs only.
@@ -253,7 +263,7 @@ The existing unit, integration, 95% coverage, and container scan gates remain
 enabled; the consolidated PR must pass them before merging.
 
 **Spec:** `cycles-protocol-v0.yaml` (OpenAPI 3.1.0, v0.1.25) + `complete-budget-governance-v0.1.25.yaml` (events/webhooks)
-**Server:** Spring Boot 4.0.11 / Java 21 / Jedis 8.1.0 / Redis (Lua scripts) · Spring 7.0.12, Tomcat 11.0.30, Jackson 2.21.9 / 3.1.9
+**Server:** Spring Boot 4.0.11 / Java 21 / Jedis 8.1.0 / Redis (Lua scripts) · Spring 7.0.12, Tomcat 11.0.30, Jackson 2.21.10 / 3.1.10
 
 ---
 

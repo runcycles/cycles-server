@@ -23,9 +23,15 @@
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
         <!-- Boot 4.0.11 manages Spring 7.0.12, Spring Security 7.0.10,
-             Tomcat 11.0.30, and the Jackson 2.21.9 / 3.1.9 BOMs. Do not pin
-             these below Boot's versions; the earlier pins went stale.
+             Tomcat 11.0.30, and the Jackson 2.21.9 / 3.1.9 BOMs.
+             The two Jackson overrides below are ahead of Boot on purpose:
+             2.21.10 / 3.1.10 fix CVE-2026-142546, CVE-2026-142547,
+             CVE-2026-150521 and GHSA-268j-6pjg-73vh. Remove them once Boot
+             manages Jackson releases with these fixes. Do not pin anything
+             below Boot's versions; earlier pins went stale.
              Jackson 2 is retained for the existing protocol serialization. -->
+        <jackson-2-bom.version>2.21.10</jackson-2-bom.version>
+        <jackson-bom.version>3.1.10</jackson-bom.version>
     </properties>
     <dependencyManagement>
         <dependencies>
