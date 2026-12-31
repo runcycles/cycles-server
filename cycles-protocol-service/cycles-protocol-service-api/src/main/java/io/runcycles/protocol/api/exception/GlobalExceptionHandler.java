@@ -96,6 +96,15 @@ public class GlobalExceptionHandler {
         this.evidenceEmitter = evidenceEmitter;
     }
 
+    /**
+     * Starts an error response that is always JSON. Setting the type here makes Spring skip the
+     * {@code Accept} header. Outside {@code /v1}, that header can name only types this server cannot
+     * write; the error would then lose its body and reach the client as an empty 403.
+     */
+    private static ResponseEntity.BodyBuilder jsonStatus(HttpStatusCode status) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
+    }
+
     private String resolveRequestId(HttpServletRequest request) {
         Object attr = request != null ? request.getAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE) : null;
         return attr != null ? attr.toString() : UUID.randomUUID().toString();
@@ -125,7 +134,7 @@ public class GlobalExceptionHandler {
             .details(ex.getDetails())
             .build();
         maybeEmitErrorEvidence(body, ex, request);
-        return ResponseEntity.status(ex.getHttpStatus()).body(body);
+        return jsonStatus(HttpStatusCode.valueOf(ex.getHttpStatus())).body(body);
     }
 
     private void logCyclesException(CyclesProtocolException ex, HttpServletRequest request,
@@ -238,7 +247,7 @@ public class GlobalExceptionHandler {
         String traceId = resolveTraceId(request);
         logRequestError("Request body validation failed", request, HttpStatus.BAD_REQUEST.value(),
             Enums.ErrorCode.INVALID_REQUEST, requestId, traceId);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ErrorResponse.builder()
+        return jsonStatus(HttpStatus.BAD_REQUEST).body(ErrorResponse.builder()
             .error(Enums.ErrorCode.INVALID_REQUEST)
             .message("Validation failed: " + message)
             .requestId(requestId)
@@ -259,7 +268,7 @@ public class GlobalExceptionHandler {
         String traceId = resolveTraceId(request);
         logRequestError("Request parameter validation failed", request, HttpStatus.BAD_REQUEST.value(),
             Enums.ErrorCode.INVALID_REQUEST, requestId, traceId);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ErrorResponse.builder()
+        return jsonStatus(HttpStatus.BAD_REQUEST).body(ErrorResponse.builder()
             .error(Enums.ErrorCode.INVALID_REQUEST)
             .message("Validation failed: " + message)
             .requestId(requestId)
@@ -273,7 +282,7 @@ public class GlobalExceptionHandler {
         String traceId = resolveTraceId(request);
         logRequestError("Malformed request body", request, HttpStatus.BAD_REQUEST.value(),
             Enums.ErrorCode.INVALID_REQUEST, requestId, traceId);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ErrorResponse.builder()
+        return jsonStatus(HttpStatus.BAD_REQUEST).body(ErrorResponse.builder()
             .error(Enums.ErrorCode.INVALID_REQUEST)
             .message("Malformed request body")
             .requestId(requestId)
@@ -288,7 +297,7 @@ public class GlobalExceptionHandler {
         String traceId = resolveTraceId(request);
         logRequestError("Request parameter type mismatch", request, HttpStatus.BAD_REQUEST.value(),
             Enums.ErrorCode.INVALID_REQUEST, requestId, traceId);
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ErrorResponse.builder()
+        return jsonStatus(HttpStatus.BAD_REQUEST).body(ErrorResponse.builder()
             .error(Enums.ErrorCode.INVALID_REQUEST)
             .message("Invalid value for parameter: " + ex.getName())
             .requestId(requestId)
@@ -319,8 +328,9 @@ public class GlobalExceptionHandler {
                 message = org.springframework.util.StringUtils.hasText(detail) ? detail : "Invalid request";
         }
         logRequestError("Framework client error", request, status, code, requestId, traceId);
-        // Preserve framework headers such as Allow (405) and Accept (415).
-        return ResponseEntity.status(status).headers(springError.getHeaders()).body(ErrorResponse.builder()
+        // Preserve framework headers such as Allow (405) and Accept (415), except for the content type.
+        return ResponseEntity.status(springError.getStatusCode()).headers(springError.getHeaders())
+            .contentType(MediaType.APPLICATION_JSON).body(ErrorResponse.builder()
             .error(code)
             .message(message)
             .requestId(requestId)
@@ -357,7 +367,7 @@ public class GlobalExceptionHandler {
                 traceId,
                 safeLogValue(reservationIdFor(request)),
                 ex);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+            return jsonStatus(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(ErrorResponse.builder()
                             .error(Enums.ErrorCode.INTERNAL_ERROR)
                             .message("Internal error")

@@ -1,5 +1,15 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-31 — Errors outside `/v1` keep their status whatever `Accept` says (no version bump)
+
+**Problem.** Outside `/v1`, error bodies still followed the `Accept` header. When it named only types that the server cannot write for an error, such as `application/xml` or `text/html`, Spring fell back to Tomcat's error dispatch. The security chain requires authentication on that dispatch too, so the client got an empty 403 in place of a 404, 405 or 406. A malformed header kept the status but lost the body.
+
+**Change.** `GlobalExceptionHandler` sets `Content-Type: application/json` on every error response that it builds, so Spring no longer consults the `Accept` header for them. Requests under `/v1` already behaved like this. The security configuration is unchanged, and so is the YAML contract, which does not cover these paths.
+
+**Not changed.** Paths that Spring Security's firewall rejects, for example with `;` or `//`, still get an empty 403, and an unknown health component such as `/actuator/health/nonexistent`, requested with both keys and an `Accept` header that covers JSON, still gets an empty 404. Neither reaches the exception handler. A health request that accepts only JSON in a charset the server cannot write, such as `application/json;charset=ISO-8859-1`, now shows its 500 `INTERNAL_ERROR`, which was also hidden behind an empty 403.
+
+**Verification.** `mvn verify` with the integration tests and contract validation passes (32 model, 718 data and 759 API tests) with coverage of 97.01% instructions, 97.35% lines and 95.32% branches. The new integration test runs through the real security chain, and it fails with the old handler. In containers, a build of this change and the released 0.1.25.67 image answered the same 156 requests: 13 different ones, each with 12 `Accept` settings. Every 404, 405 and 406 among them that arrived as an empty 403 or without a body now has its own status and a JSON body, except on the paths that the firewall rejects, and no successful response and no response under `/v1` changed.
+
 ## 2026-12-30 — Compose pins move to runtime 0.1.25.67 and admin 0.1.25.66 (no version bump)
 
 Runtime 0.1.25.67 and admin 0.1.25.66 are published; both read and write JSON only. `docker-compose.prod.yml` and `docker-compose.full-stack.prod.yml` now pin them, and events stays at 0.1.25.36. OPERATIONS.md and the Unreleased CHANGELOG section tell operators to check clients that send or ask for YAML. The admin pin moves from 0.1.25.64, so it also brings the 404 and 415 fixes of 0.1.25.65. Deployment files and docs only.

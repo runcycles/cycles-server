@@ -16,7 +16,9 @@ called out but are not breaking to API clients.
 
 ## [Unreleased]
 
-Deployment files only; this does not need a new server image.
+- **Fixed:** outside `/v1`, requests with an `Accept` header that does not cover JSON, for example `Accept: text/html`, now get the real error with a JSON body: 404 for an unknown path, 405 for a wrong method, or 406 when `/actuator` cannot answer in that type. They got an empty 403, which looked like a permission problem. Successful responses and operations under `/v1` are unchanged. (#331)
+
+Deployment files (these do not need a new server image):
 
 - `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.67` and `cycles-server-admin:0.1.25.66` (were 0.1.25.66 and 0.1.25.64), and `docker-compose.prod.yml` pins `cycles-server:0.1.25.67`. `cycles-server-events:0.1.25.36` is unchanged.
 - **Upgrade note:** both servers now read and write JSON only, so change clients that send or ask for YAML before upgrading. Admin 0.1.25.65, included in this move, returns 404 for paths that do not exist and 415 when a request body has an unsupported or missing `Content-Type`; both returned 500. See the [admin notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.66/CHANGELOG.md).
