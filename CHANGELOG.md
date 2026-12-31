@@ -14,7 +14,7 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. "Internal signature changes" (e.g. Java method parameters) are
 called out but are not breaking to API clients.
 
-## [Unreleased]
+## [0.1.25.67] — 2026-12-30
 
 - **Behaviour change: the API no longer reads or writes YAML.** The protocol spec declares only `application/json`, but the server also processed `application/yaml` request bodies and silently ignored unknown fields in them, for example a misspelled `overage_policy`. The same body sent as JSON gets 400. An operation that takes a request body now returns 415 `INVALID_REQUEST` for YAML. (#328)
 - **Fixed:** response bodies of operations under `/v1` are now always `application/json`, whatever the `Accept` header says. Previously a reservation request with, for example, `Accept: application/xml` held budget, but the response was an empty 403, so the client never learned the reservation ID. Clients that asked for `application/yaml` or for a type such as `application/vnd.x+json` got their type and now get `application/json`. (#328)
