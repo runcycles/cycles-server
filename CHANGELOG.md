@@ -14,6 +14,13 @@ changes to request/response bodies or Lua-script semantics would require a
 minor bump. "Internal signature changes" (e.g. Java method parameters) are
 called out but are not breaking to API clients.
 
+## [Unreleased]
+
+Deployment files only; this does not need a new server image.
+
+- `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.67` and `cycles-server-admin:0.1.25.66` (were 0.1.25.66 and 0.1.25.64), and `docker-compose.prod.yml` pins `cycles-server:0.1.25.67`. `cycles-server-events:0.1.25.36` is unchanged.
+- **Upgrade note:** both servers now read and write JSON only, so change clients that send or ask for YAML before upgrading. Admin 0.1.25.65, included in this move, returns 404 for paths that do not exist and 415 when a request body has an unsupported or missing `Content-Type`; both returned 500. See the [admin notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.66/CHANGELOG.md).
+
 ## [0.1.25.67] — 2026-12-30
 
 - **Behaviour change: the API no longer reads or writes YAML.** The protocol spec declares only `application/json`, but the server also processed `application/yaml` request bodies and silently ignored unknown fields in them, for example a misspelled `overage_policy`. The same body sent as JSON gets 400. An operation that takes a request body now returns 415 `INVALID_REQUEST` for YAML. (#328)

@@ -1,5 +1,11 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
+## 2026-12-30 — Compose pins move to runtime 0.1.25.67 and admin 0.1.25.66 (no version bump)
+
+Runtime 0.1.25.67 and admin 0.1.25.66 are published; both read and write JSON only. `docker-compose.prod.yml` and `docker-compose.full-stack.prod.yml` now pin them, and events stays at 0.1.25.36. OPERATIONS.md and the Unreleased CHANGELOG section tell operators to check clients that send or ask for YAML. The admin pin moves from 0.1.25.64, so it also brings the 404 and 415 fixes of 0.1.25.65. Deployment files and docs only.
+
+**Verification.** `docker-compose.full-stack.prod.yml` ran as a throwaway project with remapped host ports. All four services became healthy with no ERROR log lines, and a reservation and its commit succeeded. A YAML body got 415 on both servers. A reservation with `Accept: application/xml` and an API key with `Accept: application/yaml` returned JSON with the reservation ID and the key secret.
+
 ## 2026-12-30 — Release preparation for 0.1.25.67
 
 The Maven revision moves to 0.1.25.67 and the Unreleased CHANGELOG section becomes that release. It carries #328 (the API reads and writes JSON only, below) and the Compose pins already on `main` (#327). No Lua or YAML contract change since 0.1.25.66. The production Compose files keep pinning published images, so they move to 0.1.25.67 after it is published.
