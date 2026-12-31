@@ -90,6 +90,47 @@ class DecisionControllerTest {
     }
 
     @Test
+    void shouldRejectYamlBody() throws Exception {
+        mockMvc.perform(post("/v1/decide")
+                        .contentType(MediaType.APPLICATION_YAML)
+                        .content(decideJson(TENANT))) // JSON is valid YAML too
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(header().string("Accept", org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("application/json"),
+                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("yaml")))))
+                .andExpect(jsonPath("$.error").value("INVALID_REQUEST"))
+                .andExpect(jsonPath("$.message").value("Unsupported media type"));
+
+        verify(repository, never()).decide(any(), any(), any());
+    }
+
+    @Test
+    void shouldAnswerInJsonWhateverTheAcceptHeaderSays() throws Exception {
+        when(repository.decide(any(), eq(TENANT), any())).thenReturn(DecisionResponse.builder()
+                .decision(Enums.DecisionEnum.ALLOW)
+                .affectedScopes(List.of("tenant:acme-corp"))
+                .build());
+
+        for (String accept : List.of("application/yaml", "application/yaml, */*;q=0.5", "application/xml",
+                "application/yaml, application/json;charset=ISO-8859-1;q=0.5", "application/json;q=0", "not-a-type")) {
+            mockMvc.perform(post("/v1/decide")
+                            .accept(accept)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(decideJson(TENANT)))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.decision").value("ALLOW"));
+        }
+        // Spring routes this path to the same operation.
+        mockMvc.perform(post(java.net.URI.create("/v%31/decide"))
+                        .accept(MediaType.APPLICATION_YAML)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(decideJson(TENANT)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON));
+    }
+
+    @Test
     void shouldSurfaceCyclesEvidenceOnDecide() throws Exception {
         String evId = "a".repeat(64);
         DecisionResponse resp = DecisionResponse.builder()
