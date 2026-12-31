@@ -344,4 +344,35 @@ class ValidationIntegrationTest extends BaseIntegrationTest {
             assertThat(newResp.getBody().get("error")).isEqualTo("DEBT_OUTSTANDING");
         }
     }
+
+    @Nested
+    @DisplayName("Errors outside /v1")
+    class ErrorsOutsideTheApi {
+
+        // These run through the real security chain. When Spring cannot write an error body, it
+        // falls back to Tomcat's error dispatch, which that chain answers with an empty 403.
+        @Test
+        void shouldKeepStatusAndJsonBodyForAnyAcceptHeader() {
+            for (String accept : List.of("application/json", "application/xml", "text/html", "not-a-type")) {
+                assertJsonError(HttpMethod.GET, "/nothing-here", accept, 404, "NOT_FOUND");
+                assertJsonError(HttpMethod.POST, "/actuator/health/liveness", accept, 405, "INVALID_REQUEST");
+            }
+            for (String accept : List.of("application/xml", "text/html", "not-a-type")) {
+                assertJsonError(HttpMethod.GET, "/actuator/health/liveness", accept, 406, "INVALID_REQUEST");
+            }
+        }
+
+        private void assertJsonError(HttpMethod method, String path, String accept, int status, String error) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.set("X-Cycles-API-Key", API_KEY_SECRET_A);
+            headers.set(HttpHeaders.ACCEPT, accept);
+
+            ResponseEntity<Map> response = restTemplate.exchange(
+                    baseUrl() + path, method, new HttpEntity<>(headers), Map.class);
+
+            assertThat(response.getStatusCode().value()).as("%s %s, Accept: %s", method, path, accept).isEqualTo(status);
+            assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+            assertThat(response.getBody()).containsEntry("error", error).containsKeys("request_id", "trace_id");
+        }
+    }
 }

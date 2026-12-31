@@ -14,12 +14,18 @@ import jakarta.validation.ConstraintViolationException;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.core.MethodParameter;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerMapping;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +37,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @DisplayName("GlobalExceptionHandler")
 class GlobalExceptionHandlerTest {
@@ -650,5 +661,53 @@ class GlobalExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
         assertThat(response.getBody().getError()).isEqualTo(Enums.ErrorCode.INTERNAL_ERROR);
         assertThat(response.getBody().getMessage()).isEqualTo("Internal error");
+    }
+
+    @Test
+    void frameworkHeadersDoNotReplaceTheJsonContentType() {
+        var ex = new org.springframework.web.ErrorResponseException(HttpStatus.CONFLICT);
+        ex.getHeaders().setContentType(MediaType.TEXT_PLAIN);
+        ex.getHeaders().set("Retry-After", "5");
+
+        ResponseEntity<ErrorResponse> response = handler.handleGenericException(ex, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("5");
+    }
+
+    @Test
+    void errorsAreJsonWhateverTheAcceptHeaderSays() throws Exception {
+        @RestController
+        class TextFixtureController {
+            @GetMapping(value = "/text", produces = "text/plain")
+            String text() {
+                return "ok";
+            }
+
+            @GetMapping("/broken")
+            String broken() {
+                throw new IllegalStateException("boom");
+            }
+        }
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new TextFixtureController())
+                .setControllerAdvice(handler)
+                .build();
+
+        for (String accept : List.of("application/json", "application/xml", "application/vnd.x+json",
+                "application/json;q=0", "not-a-type")) {
+            mvc.perform(get("/text").accept(accept))
+                    .andExpect(status().isNotAcceptable())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.error").value("INVALID_REQUEST"));
+            mvc.perform(post("/text").accept(accept))
+                    .andExpect(status().isMethodNotAllowed())
+                    .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.error").value("INVALID_REQUEST"));
+        }
+        mvc.perform(get("/broken").accept("application/xml"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").value("INTERNAL_ERROR"));
     }
 }
