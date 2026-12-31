@@ -1,6 +1,10 @@
 # Cycles Protocol v0.1.25 — Server Implementation Audit
 
-## 2026-12-30 — The API reads and writes JSON only (unreleased)
+## 2026-12-30 — Release preparation for 0.1.25.67
+
+The Maven revision moves to 0.1.25.67 and the Unreleased CHANGELOG section becomes that release. It carries #328 (the API reads and writes JSON only, below) and the Compose pins already on `main` (#327). No Lua or YAML contract change since 0.1.25.66. The production Compose files keep pinning published images, so they move to 0.1.25.67 after it is published.
+
+## 2026-12-30 — The API reads and writes JSON only (0.1.25.67)
 
 **Problem.** The server processed `application/yaml` request bodies and answered in YAML when the `Accept` header preferred it. The protocol spec declares only `application/json`. springdoc puts `jackson-dataformat-yaml` on the classpath, so Spring registers a YAML converter by itself. That converter does not use this server's Jackson settings. A YAML reservation with an unknown field was accepted and held budget; the same body sent as JSON gets 400.
 
