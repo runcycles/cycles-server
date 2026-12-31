@@ -16,7 +16,10 @@ called out but are not breaking to API clients.
 
 ## [Unreleased]
 
-Deployment files only; this does not need a new server image.
+- **Behaviour change: the API no longer reads or writes YAML.** The protocol spec declares only `application/json`, but the server also processed `application/yaml` request bodies and silently ignored unknown fields in them, for example a misspelled `overage_policy`. The same body sent as JSON gets 400. An operation that takes a request body now returns 415 `INVALID_REQUEST` for YAML. (#328)
+- **Fixed:** response bodies of operations under `/v1` are now always `application/json`, whatever the `Accept` header says. Previously a reservation request with, for example, `Accept: application/xml` held budget, but the response was an empty 403, so the client never learned the reservation ID. Clients that asked for `application/yaml` or for a type such as `application/vnd.x+json` got their type and now get `application/json`. (#328)
+
+Deployment files:
 
 - `docker-compose.full-stack.prod.yml` pins `cycles-server:0.1.25.66`, `cycles-server-admin:0.1.25.64` and `cycles-server-events:0.1.25.36` (were 0.1.25.65, 0.1.25.62 and 0.1.25.35), and `docker-compose.prod.yml` pins `cycles-server:0.1.25.66`. All three images carry the Jackson security update.
 - **Upgrade note:** admin 0.1.25.63 applies an API key's `scope_filter` to tenant webhooks (`/v1/webhooks`). A filtered key gets 403 for a subscription that reaches beyond its filter, and existing subscriptions keep delivering, so review them. See the [admin notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.64/CHANGELOG.md) before upgrading.

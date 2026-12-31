@@ -233,6 +233,44 @@ class ValidationIntegrationTest extends BaseIntegrationTest {
         }
 
         @Test
+        void shouldRejectYamlBodyWithoutHoldingBudget() throws Exception {
+            HttpHeaders headers = headersForTenant(API_KEY_SECRET_A);
+            headers.setContentType(MediaType.APPLICATION_YAML);
+            // JSON is valid YAML too, so only the declared type makes this request invalid.
+            String body = objectMapper.writeValueAsString(reservationBody(TENANT_A, 100));
+
+            ResponseEntity<Map> resp = restTemplate.exchange(
+                    baseUrl() + "/v1/reservations",
+                    HttpMethod.POST,
+                    new HttpEntity<>(body, headers),
+                    Map.class
+            );
+
+            assertThat(resp.getStatusCode().value()).isEqualTo(415);
+            assertThat(resp.getBody()).containsEntry("error", "INVALID_REQUEST");
+            assertThat(scanReservationKeys()).isEmpty();
+            assertThat(getBudgetFromRedis("tenant:" + TENANT_A, "TOKENS")).containsEntry("reserved", "0");
+        }
+
+        @Test
+        void shouldReturnTheReservationInJsonWhenAcceptAllowsOnlyYaml() {
+            HttpHeaders headers = headersForTenant(API_KEY_SECRET_A);
+            headers.setAccept(List.of(MediaType.APPLICATION_YAML));
+
+            // The reservation holds budget, so the client must learn its ID.
+            ResponseEntity<Map> resp = restTemplate.exchange(
+                    baseUrl() + "/v1/reservations",
+                    HttpMethod.POST,
+                    new HttpEntity<>(reservationBody(TENANT_A, 100), headers),
+                    Map.class
+            );
+
+            assertThat(resp.getStatusCode().value()).isEqualTo(200);
+            assertThat(resp.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+            assertThat(resp.getBody()).containsKey("reservation_id");
+        }
+
+        @Test
         void shouldReturnStructuredErrorOnUnauthorized() {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
