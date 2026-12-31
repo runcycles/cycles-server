@@ -493,8 +493,8 @@ internal worker port `7980` on ingress.
 
 ### Upgrading the full-stack Compose deployment
 
-The production full-stack file pins `cycles-server:0.1.25.66`,
-`cycles-server-admin:0.1.25.64` and `cycles-server-events:0.1.25.36`. Earlier
+The production full-stack file pins `cycles-server:0.1.25.67`,
+`cycles-server-admin:0.1.25.66` and `cycles-server-events:0.1.25.36`. Earlier
 versions of the file pinned admin `0.1.25.47` and events `0.1.25.20`. Every
 service depends only on Redis, so a plain `docker compose up -d` can start the
 new admin, and its startup sweep that encrypts webhook headers, before the
@@ -517,7 +517,7 @@ maintenance window:
 The full procedure with commands is in the cycles-dashboard
 [OPERATIONS.md](https://github.com/runcycles/cycles-dashboard/blob/main/OPERATIONS.md#from-a-bundle-with-admin-before-012556);
 see also the admin
-[upgrade guide](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.64/OPERATIONS.md#upgrading-to-admin-012556)
+[upgrade guide](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.66/OPERATIONS.md#upgrading-to-admin-012556)
 and the events
 [dispatch-worker guide](https://github.com/runcycles/cycles-server-events/blob/v0.1.25.36/OPERATIONS.md#upgrading-dispatch-workers).
 Its commands use the dashboard's `docker-compose.prod.yml`; from this repository
@@ -540,8 +540,14 @@ filter permits on `GET /v1/events`, and no events without a scope. Since
 `0.1.25.63`, the filter also limits which webhook subscriptions a key can create
 and use on `/v1/webhooks`; existing subscriptions keep delivering. Before moving
 from an earlier admin, review key filters and those subscriptions as its
-[0.1.25.60 to 0.1.25.63 notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.64/CHANGELOG.md)
+[0.1.25.60 to 0.1.25.63 notes](https://github.com/runcycles/cycles-server-admin/blob/v0.1.25.66/CHANGELOG.md)
 describe.
+
+Since runtime `0.1.25.67` and admin `0.1.25.66`, the API reads and writes JSON
+only. A request body sent as `application/yaml` gets 415, and response bodies
+under `/v1` are always `application/json`, whatever the `Accept` header asks
+for. Before moving from earlier versions, change clients that send or ask for
+YAML, or that expect a response type such as `application/vnd.example+json`.
 
 ## Reservation list sorting (v0.1.25.12+)
 
